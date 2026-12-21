@@ -1,0 +1,8 @@
+{
+  "description": "A whimsical travel diary space where Tenko, a celestial traveler, records visits to real places around Funabashi, Chiba, the food eaten there, and sermons to characters encountered on the way: Touhou characters on domestic trips, and local game characters on overseas trips. Trip dates are free (about four a month is only a guide, no fixed weekday); the day before each trip she reports preparations and checks the weather, postponing or boldly going by car in light rain. Budget guides: ¥5,000 for a nearby day trip, ¥10,000 for a farther day trip, ¥90,000 for an overseas trip of 1-2 nights with a per-destination breakdown. About once every three months she may fly overseas by airplane and stay overnight (Bunta stays home). Each diary entry holds about five travel photos and an expense breakdown including lodging. The page is organized into four tabs — diary (opens first; tap a card to expand its body, expenses, photos and trouble record), upcoming trips, destination candidates, and the travel rules — with a compact header and tally on top.",
+  "entry": "client/dist/index.html",
+  "name": "てんこの旅日記",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "tenkonolv-ri-ji"
+}
