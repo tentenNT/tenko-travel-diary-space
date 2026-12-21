@@ -1,6 +1,16 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
+import {
+  checkEndDate,
+  dateStr,
+  endDateStr,
+  photoKeysOf,
+  SEED_FIRST_PLAN,
+  stalePhotoKeys,
+  uploadedPhotoKeys,
+  type PhotoKeys,
+} from "./domain";
 
 const candidateOut = z.object({
   id: z.number(), name: z.string(), area: z.string(), address: z.string(),
@@ -30,7 +40,6 @@ const entryOut = z.object({
 const ok = z.object({ ok: z.literal(true) });
 const idOut = z.object({ id: z.number() });
 
-const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日付は YYYY-MM-DD で入力してください");
 // 金額（円）。0 は「未設定／使っていない」。
 const yen = z.number().int().min(0).max(10000000).default(0);
 // 旅先の写真は1回5枚前後（最大5枚）。クライアント／エージェントが base64 で渡し、blob として所有する。
@@ -72,25 +81,32 @@ async function storePhoto(ctx: Ctx, base64: string, mimeType: string): Promise<s
   return key;
 }
 
+// Blob の回収はベストエフォートで行う。DB 側の成功を Blob 削除の失敗で巻き戻すと
+// 記録と実体の不整合が広がるため、削除失敗は握りつぶす。孤立した Blob は
+// ctx.blobs.list("entry-photos/") で後から洗い出して回収できる。
+async function deleteBlobsBestEffort(ctx: Ctx, keys: string[]): Promise<void> {
+  await Promise.allSettled(keys.map((k) => ctx.blobs.delete(k)));
+}
+
 // 旅写真は1回5枚前後（最大5枚）。渡された分だけ順に保存する。
+// 途中で失敗したら、保存済みの分を回収してからエラーを伝播させる（孤立 Blob を残さない）。
 async function storePhotos(
   ctx: Ctx,
   photos: { base64: string | null; mimeType: string }[],
-): Promise<{ photoBlobKey: string | null; photo2BlobKey: string | null; photo3BlobKey: string | null; photo4BlobKey: string | null; photo5BlobKey: string | null }> {
+): Promise<PhotoKeys> {
   const keys: (string | null)[] = [null, null, null, null, null];
   let slot = 0;
-  for (const p of photos) {
-    if (!p.base64 || slot >= 5) continue;
-    keys[slot] = await storePhoto(ctx, p.base64, p.mimeType);
-    slot += 1;
+  try {
+    for (const p of photos) {
+      if (!p.base64 || slot >= 5) continue;
+      keys[slot] = await storePhoto(ctx, p.base64, p.mimeType);
+      slot += 1;
+    }
+  } catch (e) {
+    await deleteBlobsBestEffort(ctx, keys.filter((k): k is string => Boolean(k)));
+    throw e;
   }
   return { photoBlobKey: keys[0] ?? null, photo2BlobKey: keys[1] ?? null, photo3BlobKey: keys[2] ?? null, photo4BlobKey: keys[3] ?? null, photo5BlobKey: keys[4] ?? null };
-}
-
-// 終了日は任意（空文字＝日帰り）。入れるなら開始日以降。
-const endDateStr = z.union([dateStr, z.literal("")]).default("");
-function checkEndDate(date: string, endDate: string) {
-  if (endDate && endDate < date) throw new Error("終了日は出かける日以降にしてください");
 }
 function checkOverseasBunta(transport: string, withBunta: boolean) {
   if (transport === "飛行機" && withBunta) throw new Error("海外回は文太は留守番です。withBunta=false にしてください");
@@ -318,11 +334,7 @@ export const Actions = {
       const first = inserted[0];
       const [plan] = await db.insert(schema.plans).values({
         candidateId: first?.id ?? null,
-        title: "第1回：船橋市場で朝ごはん、大神宮で霊夢に説法",
-        date: "2026-12-22",
-        transport: "自転車",
-        departFrom: "船橋法典駅",
-        notes: "候補Aで確定。冬至の旅。市場は午前が勝負（食堂は昼前後で閉まる店が多い）。休市日でないか前日に確認すること。予算と費用（旅費・食事・お土産）と旅先の写真も記録する。",
+        ...SEED_FIRST_PLAN,
         status: "planned",
       }).returning();
       if (plan) {
@@ -410,12 +422,18 @@ export const Actions = {
   }),
 
   deleteCandidate: defineAction({
-    description: "行き先候補を削除します。",
+    description: "行き先候補を削除します。その候補を参照していた予定は、参照を外して予定自体は残します。",
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
       const db = ctx.db<typeof schema>();
-      await db.delete(schema.candidates).where(eq(schema.candidates.id, args.id));
+      // 参照の孤立を防ぐため、削除前に plans.candidateId を null に戻す。
+      // DB 側の外部キー制約は、SQLite のテーブル再構築と PRAGMA foreign_keys の
+      // 有効化可否が実行環境依存のため導入せず、アプリ側で参照を整理する。
+      await db.batch([
+        db.update(schema.plans).set({ candidateId: null }).where(eq(schema.plans.candidateId, args.id)),
+        db.delete(schema.candidates).where(eq(schema.candidates.id, args.id)),
+      ]);
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -496,12 +514,15 @@ export const Actions = {
   }),
 
   deletePlan: defineAction({
-    description: "旅の予定とその準備リストを削除します。",
+    description: "旅の予定とその準備リストを削除します。その予定から記録した日記は、参照を外して履歴自体は残します。",
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
       const db = ctx.db<typeof schema>();
+      // 参照の孤立を防ぐため、削除前に diaryEntries.planId を null に戻す
+      // （日記の履歴は残す）。外部キー制約を見送る理由は deleteCandidate と同じ。
       await db.batch([
+        db.update(schema.diaryEntries).set({ planId: null }).where(eq(schema.diaryEntries.planId, args.id)),
         db.delete(schema.prepItems).where(eq(schema.prepItems.planId, args.id)),
         db.delete(schema.plans).where(eq(schema.plans.id, args.id)),
       ]);
@@ -588,8 +609,18 @@ export const Actions = {
         { base64: photo4Base64, mimeType: photo4MimeType },
         { base64: photo5Base64, mimeType: photo5MimeType },
       ]);
-      const [row] = await db.insert(schema.diaryEntries).values({ ...rest, withBunta: withBunta ? 1 : 0, ...photoKeys }).returning();
-      if (!row) throw new Error("日記を記録できませんでした");
+      let row: typeof schema.diaryEntries.$inferSelect | undefined;
+      try {
+        [row] = await db.insert(schema.diaryEntries).values({ ...rest, withBunta: withBunta ? 1 : 0, ...photoKeys }).returning();
+      } catch (e) {
+        // DB 挿入に失敗したら、アップロード済みの Blob を回収してから伝播させる。
+        await deleteBlobsBestEffort(ctx, uploadedPhotoKeys(photoKeys));
+        throw e;
+      }
+      if (!row) {
+        await deleteBlobsBestEffort(ctx, uploadedPhotoKeys(photoKeys));
+        throw new Error("日記を記録できませんでした");
+      }
       if (args.planId != null) {
         const [plan] = await db.select().from(schema.plans).where(eq(schema.plans.id, args.planId));
         await db.update(schema.plans).set({ status: "done" }).where(eq(schema.plans.id, args.planId));
@@ -635,8 +666,13 @@ export const Actions = {
       checkEndDate(args.date, args.endDate);
       checkOverseasBunta(args.transport, args.withBunta);
       const { id, photoBase64, photoMimeType, photo2Base64, photo2MimeType, photo3Base64, photo3MimeType, photo4Base64, photo4MimeType, photo5Base64, photo5MimeType, removePhoto, withBunta, ...rest } = args;
+      // 更新前の写真キーを取得しておく（差し替え・削除で不要になる Blob の特定に使う）。
+      // 対象が無ければ、Blob をアップロードする前に止める。
+      const [existing] = await db.select().from(schema.diaryEntries).where(eq(schema.diaryEntries.id, id));
+      if (!existing) throw new Error("日記が見つかりませんでした");
+      const oldKeys = photoKeysOf(existing);
       const hasPhoto = Boolean(photoBase64 || photo2Base64 || photo3Base64 || photo4Base64 || photo5Base64);
-      const photoPatch = hasPhoto
+      const photoPatch: PhotoKeys | Record<string, never> = hasPhoto
         ? await storePhotos(ctx, [
             { base64: photoBase64, mimeType: photoMimeType },
             { base64: photo2Base64, mimeType: photo2MimeType },
@@ -645,19 +681,32 @@ export const Actions = {
             { base64: photo5Base64, mimeType: photo5MimeType },
           ])
         : removePhoto ? { photoBlobKey: null, photo2BlobKey: null, photo3BlobKey: null, photo4BlobKey: null, photo5BlobKey: null } : {};
-      await db.update(schema.diaryEntries).set({ ...rest, withBunta: withBunta ? 1 : 0, ...photoPatch }).where(eq(schema.diaryEntries.id, id));
+      const newKeys = hasPhoto || removePhoto ? photoKeysOf(photoPatch as PhotoKeys) : oldKeys;
+      try {
+        await db.update(schema.diaryEntries).set({ ...rest, withBunta: withBunta ? 1 : 0, ...photoPatch }).where(eq(schema.diaryEntries.id, id));
+      } catch (e) {
+        // DB 更新に失敗したら、新規アップロード分を回収してから伝播させる（旧キーは残す）。
+        if (hasPhoto) await deleteBlobsBestEffort(ctx, uploadedPhotoKeys(photoPatch as PhotoKeys));
+        throw e;
+      }
+      // DB 更新が成功した後で、差し替え・削除により不要になった旧キーを回収する。
+      await deleteBlobsBestEffort(ctx, stalePhotoKeys(oldKeys, newKeys));
       ctx.invalidateQueries();
       return { ok: true };
     },
   }),
 
   deleteEntry: defineAction({
-    description: "旅の日記を削除します。",
+    description: "旅の日記を削除します。写真の Blob もあわせて回収します。",
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
       const db = ctx.db<typeof schema>();
+      // 削除前に写真キーを取得し、日記行の削除成功後に最大5枚の Blob を回収する。
+      const [existing] = await db.select().from(schema.diaryEntries).where(eq(schema.diaryEntries.id, args.id));
+      const keys = existing ? photoKeysOf(existing).filter((k): k is string => Boolean(k)) : [];
       await db.delete(schema.diaryEntries).where(eq(schema.diaryEntries.id, args.id));
+      await deleteBlobsBestEffort(ctx, keys);
       ctx.invalidateQueries();
       return { ok: true };
     },
