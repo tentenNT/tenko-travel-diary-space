@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797651170686,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797651170686,
+      "tag": "0002_travel_diary_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797652201781,
+      "tag": "0003_budget_expenses_and_entry_photo",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797652465287,
+      "tag": "0004_bunta_companion",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797652997053,
+      "tag": "0005_trouble_and_unexpected_encounter",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797654343468,
+      "tag": "0006_overseas_trip_lodging_end_date_photos_five",
+      "breakpoints": true
+    }
+  ]
+}
