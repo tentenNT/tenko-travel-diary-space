@@ -211,16 +211,14 @@ export function App() {
   const createPlan = useMutation(mut((v: Parameters<typeof api.createPlan>[0]) => api.createPlan(v), "次の旅を手帳に書いたわよ。出かける前日には必ず声をかけて、準備を報告するからね。"));
   const updatePlan = useMutation(mut((v: Parameters<typeof api.updatePlan>[0]) => api.updatePlan(v), "予定を書き換えたわ。"));
   const deletePlan = useMutation(mut((v: { id: number }) => api.deletePlan(v), "予定を取り消したわ。"));
-  const addCandidate = useMutation(mut((v: Parameters<typeof api.addCandidate>[0]) => api.addCandidate(v), "候補に加えたわ。いい目をしてるじゃない。"));
   const deleteCandidate = useMutation(mut((v: { id: number }) => api.deleteCandidate(v), "候補から外したわ。"));
   const addEntry = useMutation(mut((v: Parameters<typeof api.addEntry>[0]) => api.addEntry(v), "旅日記に記録したわよ。地上もなかなか悪くないわね。"));
   const updateEntry = useMutation(mut((v: Parameters<typeof api.updateEntry>[0]) => api.updateEntry(v), "日記を書き直したわ。"));
   const deleteEntry = useMutation(mut((v: { id: number }) => api.deleteEntry(v), "日記を消したわ。"));
 
-  const [planFormFor, setPlanFormFor] = useState<Candidate | null | "custom">(null);
+  const [planFormFor, setPlanFormFor] = useState<Candidate | null>(null);
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
   const [entryForm, setEntryForm] = useState<{ plan: Plan | null; entry: Entry | null } | null>(null);
-  const [showCandidateForm, setShowCandidateForm] = useState(false);
   const [prepDraft, setPrepDraft] = useState<Record<number, string>>({});
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
@@ -335,12 +333,7 @@ export function App() {
             {/* Next plan */}
             {tab === "upcoming" && (
             <section id="panel-upcoming" role="tabpanel" aria-labelledby="tab-upcoming" aria-label="これからの旅" className="mt-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-mincho text-2xl font-bold">これからの旅</h2>
-                {nextPlan && (
-                  <button type="button" className={btnGhost} onClick={() => setPlanFormFor("custom")}>予定を立てる</button>
-                )}
-              </div>
+              <h2 className="font-mincho text-2xl font-bold">これからの旅</h2>
               {nextPlan ? (
                 <PlanCard
                   plan={nextPlan}
@@ -362,8 +355,7 @@ export function App() {
                 />
               ) : (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5">
-                  <p className="leading-relaxed">次の行き先はまだ決まっていないわ。日付は気ままでいいの。月4回は目安、決まった曜日もないわ。下の候補から選ぶか、自分で予定を立てなさい。出かける前日には必ず声をかけて、天候を見て準備を報告するからね。小雨なら延期か、思いきって車もありよ。</p>
-                  <button type="button" className={`${btnPrimary} mt-4`} onClick={() => setPlanFormFor("custom")}>予定を立てる</button>
+                  <p className="leading-relaxed">次の行き先はまだ決まっていないわ。日付は気ままでいいの。月4回は目安、決まった曜日もないわ。行き先候補から選ぶか、行き先は私に任せなさい。出かける前日には必ず声をかけて、天候を見て準備を報告するからね。小雨なら延期か、思いきって車もありよ。</p>
                 </div>
               )}
               {otherPlans.length > 0 && (
@@ -396,24 +388,13 @@ export function App() {
             {/* Candidates */}
             {tab === "candidates" && (
             <section id="panel-candidates" role="tabpanel" aria-labelledby="tab-candidates" aria-label="行き先候補" className="mt-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-mincho text-2xl font-bold">行き先候補</h2>
-                <button type="button" className={btnGhost} onClick={() => setShowCandidateForm((v) => !v)}>
-                  {showCandidateForm ? "閉じる" : "候補を追加"}
-                </button>
-              </div>
+              <h2 className="font-mincho text-2xl font-bold">行き先候補</h2>
               <p className="mt-1 text-sm text-[var(--dim)]">実在する場所だけを並べているわ。営業日や料金は出かける前に出典で確認しなさい。</p>
               <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
                 <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={buntaOnly}
                   onChange={(e) => setBuntaOnly(e.target.checked)} aria-label="文太と行ける候補だけ表示" />
                 文太と行ける候補だけ表示（{data.candidates.filter((c) => c.petFriendly).length} 件）
               </label>
-              {showCandidateForm && (
-                <CandidateForm
-                  busy={addCandidate.isPending}
-                  onSubmit={(v) => { addCandidate.mutate(v); setShowCandidateForm(false); }}
-                />
-              )}
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {data.candidates.filter((c) => !buntaOnly || c.petFriendly).map((c) => (
                   <article key={c.id} className="overflow-hidden rounded-3xl bg-[var(--surface)] shadow-sm">
@@ -453,17 +434,14 @@ export function App() {
                   </article>
                 ))}
               </div>
-              {data.candidates.length === 0 && <p className="mt-4 text-[var(--dim)]">候補はまだないわ。「候補を追加」から実在の場所を書き込みなさい。</p>}
+              {data.candidates.length === 0 && <p className="mt-4 text-[var(--dim)]">候補はまだないわ。実在の場所を私が見つけて並べるから、待っていなさい。</p>}
             </section>
             )}
 
             {/* Diary */}
             {tab === "diary" && (
             <section id="panel-diary" role="tabpanel" aria-labelledby="tab-diary" aria-label="旅日記" className="mt-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-mincho text-2xl font-bold">旅日記</h2>
-                <button type="button" className={btnGhost} onClick={() => setEntryForm({ plan: null, entry: null })}>日記を書く</button>
-              </div>
+              <h2 className="font-mincho text-2xl font-bold">旅日記</h2>
               {data.entries.length === 0 ? (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5 leading-relaxed">
                   <p>
@@ -590,7 +568,7 @@ export function App() {
       {planFormFor !== null && (
         <Modal title="旅の予定を立てる" onClose={() => setPlanFormFor(null)}>
           <PlanForm
-            candidate={planFormFor === "custom" ? null : planFormFor}
+            candidate={planFormFor}
             busy={createPlan.isPending}
             onSubmit={(v) => { createPlan.mutate(v); setPlanFormFor(null); setTab("upcoming"); }}
           />
@@ -849,45 +827,6 @@ function PlanEditForm({ plan, busy, onSubmit }: {
       <Field label="メモ"><textarea className={inputCls} {...FIELDS.updatePlan.notes} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="メモ" /></Field>
       {err && <p role="alert" className="text-sm font-semibold text-[var(--peach)]">{err}</p>}
       <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>書き換える</button>
-    </form>
-  );
-}
-
-function CandidateForm({ busy, onSubmit }: {
-  busy: boolean;
-  onSubmit: (v: Parameters<typeof api.addCandidate>[0]) => void;
-}) {
-  const [f, setF] = useState({ name: "", area: "", address: "", summary: "", food: "", characterName: "", sermonTheme: "", sourceUrl: "", petNote: "" });
-  const [petFriendly, setPetFriendly] = useState(false);
-  const [err, setErr] = useState("");
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!f.name.trim()) { setErr("場所の名前を入れてちょうだい。実在する場所よ。"); return; }
-    onSubmit({ ...f, name: f.name.trim(), petFriendly });
-  };
-  return (
-    <form onSubmit={submit} className="mt-4 space-y-3 rounded-3xl bg-[var(--surface)] p-5">
-      <Field label="場所の名前（実在する場所）"><input className={inputCls} {...FIELDS.addCandidate.name} value={f.name} onChange={set("name")} aria-label="場所の名前" /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="エリア"><input className={inputCls} {...FIELDS.addCandidate.area} value={f.area} onChange={set("area")} aria-label="エリア" /></Field>
-        <Field label="住所"><input className={inputCls} {...FIELDS.addCandidate.address} value={f.address} onChange={set("address")} aria-label="住所" /></Field>
-        <Field label="食べたいもの"><input className={inputCls} {...FIELDS.addCandidate.food} value={f.food} onChange={set("food")} aria-label="食べたいもの" /></Field>
-        <div className="col-span-2"><Field label="説法相手"><input className={inputCls} {...FIELDS.addCandidate.characterName} value={f.characterName} onChange={set("characterName")} aria-label="説法相手" placeholder="国内は東方、海外は現地のゲームキャラクター" /></Field></div>
-      </div>
-      <Field label="説法の主題"><input className={inputCls} {...FIELDS.addCandidate.sermonTheme} value={f.sermonTheme} onChange={set("sermonTheme")} aria-label="説法の主題" /></Field>
-      <Field label="概要"><textarea className={inputCls} {...FIELDS.addCandidate.summary} rows={3} value={f.summary} onChange={set("summary")} aria-label="概要" /></Field>
-      <Field label="出典URL"><input className={inputCls} {...FIELDS.addCandidate.sourceUrl} value={f.sourceUrl} onChange={set("sourceUrl")} aria-label="出典URL" placeholder="https://…" /></Field>
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
-        <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={petFriendly}
-          onChange={(e) => setPetFriendly(e.target.checked)} aria-label="文太と一緒に行ける" />
-        文太と一緒に行ける（ペット同伴可）
-      </label>
-      {petFriendly && (
-        <Field label="文太同伴の条件"><input className={inputCls} {...FIELDS.addCandidate.petNote} value={f.petNote} onChange={set("petNote")} aria-label="文太同伴の条件" placeholder="例：テラス席のみ可。大型犬は事前確認" /></Field>
-      )}
-      {err && <p role="alert" className="text-sm font-semibold text-[var(--peach)]">{err}</p>}
-      <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>候補に加える</button>
     </form>
   );
 }
