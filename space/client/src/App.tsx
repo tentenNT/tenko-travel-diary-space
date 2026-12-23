@@ -551,7 +551,6 @@ function PlanCard(props: {
             ))}
           </ul>
         </div>
-
       </div>
     </article>
   );
