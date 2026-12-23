@@ -4,6 +4,7 @@ import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import { parseMarkdown, type MdInline } from "./markdown";
 import tenkoImg from "./assets/tenko.png";
 import marketImg from "./assets/market.jpg";
 import andersenImg from "./assets/andersen.jpg";
@@ -100,6 +101,55 @@ const btnGhost = "rounded-full border border-[var(--border)] bg-[var(--surface)]
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div><span className={labelCls}>{label}</span>{children}</div>;
+}
+
+// Markdown サブセットの描画（tenの決定、2026-12-23）。HTML は解釈せず、
+// すべて React のテキストノードとして描く。記法のない文章は段落としてそのまま出る。
+function MdInlineView({ nodes }: { nodes: MdInline[] }) {
+  return (
+    <>
+      {nodes.map((n, i) => {
+        switch (n.type) {
+          case "text": return <span key={i}>{n.text}</span>;
+          case "break": return <br key={i} />;
+          case "strong": return <strong key={i} className="font-bold"><MdInlineView nodes={n.children} /></strong>;
+          case "em": return <em key={i}><MdInlineView nodes={n.children} /></em>;
+          case "code": return <code key={i} className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-1 font-mono text-[0.9em]">{n.text}</code>;
+          case "link": return (
+            <a key={i} href={n.href} target="_blank" rel="noreferrer" className="font-semibold text-[var(--accent)] underline">
+              <MdInlineView nodes={n.children} />
+            </a>
+          );
+        }
+      })}
+    </>
+  );
+}
+
+function Md({ text, className }: { text: string; className?: string }) {
+  const blocks = parseMarkdown(text);
+  return (
+    <div className={className}>
+      {blocks.map((b, i) => {
+        switch (b.type) {
+          case "heading":
+            return b.level === 2
+              ? <h4 key={i} className="mt-4 text-lg font-bold leading-snug first:mt-0"><MdInlineView nodes={b.children} /></h4>
+              : <h5 key={i} className="mt-3 text-base font-bold leading-snug text-[var(--peach)] first:mt-0"><MdInlineView nodes={b.children} /></h5>;
+          case "paragraph":
+            return <p key={i} className="mt-2 first:mt-0"><MdInlineView nodes={b.children} /></p>;
+          case "list":
+            return b.ordered
+              ? <ol key={i} className="mt-2 list-decimal space-y-1 pl-5 first:mt-0">{b.items.map((item, j) => <li key={j}><MdInlineView nodes={item} /></li>)}</ol>
+              : <ul key={i} className="mt-2 list-disc space-y-1 pl-5 first:mt-0">{b.items.map((item, j) => <li key={j}><MdInlineView nodes={item} /></li>)}</ul>;
+          case "quote":
+            return <blockquote key={i} className="mt-2 border-l-4 border-[var(--peach)] pl-3 first:mt-0"><MdInlineView nodes={b.children} /></blockquote>;
+          case "hr":
+            return <hr key={i} className="my-4 border-[var(--border)]" />;
+        }
+      })}
+    </div>
+  );
 }
 
 function TransportSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -299,15 +349,25 @@ export function App() {
             {tab === "rules" && (
             <section id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" aria-label="旅の決まり" className="mt-6 rounded-3xl bg-[var(--surface)] p-5">
               <h2 className="font-mincho text-lg font-bold">旅の決まり</h2>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+              <h3 className="font-mincho mt-4 text-base font-bold text-[var(--peach)]">日程と天気</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>出かける日付は<strong>気まま</strong>でいいの。天人が暦に縛られてどうするのよ。<strong>月4回は目安</strong>に過ぎないし、決まった曜日に行く必要もないわ。</li>
                 <li>ただし、<strong>出かける前日には必ず声をかける</strong>こと。前日の夜に、翌日の天気・行き先の営業日・準備を確かめて知らせるわ。確定した予定を延期する時も、その夜に知らせるの。</li>
                 <li><strong>天候は考える</strong>こと。晴れや曇りは飛行・自転車・徒歩。<strong>小雨程度</strong>なら、諦めて延期するのも、<strong>思いきって車で</strong>屋内寄りの行き先へ出かけるのも良いでしょう。本降り・強風・雪の日は無理に出かけないわ。</li>
+              </ul>
+              <h3 className="font-mincho mt-4 text-base font-bold text-[var(--peach)]">移動と予算</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li><strong>飛行</strong>の性能は自転車程度：時速12〜18km、直線移動、燃料費なし、風雨で遅くなる、荷物はリュック1つ分。ただし何処でも使えて何処へでも行ける自転車、という扱い。便利でしょ？</li>
                 <li><strong>徒歩・自転車・飛行</strong>なら旅費は0円。低予算にするために頑張って歩くのも乙なものよ。<strong>車</strong>の回は燃料費（目安は1kmあたり約15円）と駐車場代を旅費に入れること。</li>
                 <li>予算の目安は3段よ。<strong>近場の日帰りは¥5,000目安</strong>、<strong>遠出の日帰りは¥10,000目安</strong>、<strong>海外（1〜2泊）は¥90,000目安</strong>で、行き先ごとに内訳を決めるの。帰ったら<strong>旅費・食事代・お土産代・宿泊費・その他</strong>の内訳、合計、予算との差を記録する。準備したものとは別勘定ね。</li>
+              </ul>
+              <h3 className="font-mincho mt-4 text-base font-bold text-[var(--peach)]">海外と説法</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li><strong>3ヶ月に1回程度</strong>は、<strong>飛行機に乗って海外</strong>へ行く時があってもいいわ。その際は<strong>日帰りじゃなくても大丈夫</strong>。予定には終了日を書いて、宿泊費も費用に入れること。<strong>海外回は文太は留守番</strong>よ。パスポートと、文太の世話を頼む準備を忘れずにね。</li>
                 <li>説法相手は行き先で変わるわ。<strong>国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する</strong>こと。海外で日本発の東方キャラクターが偶然居るのは妙でしょう。現地の作品の相手に、その土地に合った説法を聞かせるのよ。</li>
+              </ul>
+              <h3 className="font-mincho mt-4 text-base font-bold text-[var(--peach)]">写真とトラブル</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>旅先では<strong>写真を1回5枚前後</strong>撮って日記に添えること。ピクセルアートの私と旅先の風景よ。</li>
                 <li>旅は毎回順調とは限らないわ。<strong>失敗したり、思いがけない相手に出会う</strong>こともあるでしょう。そんな<strong>トラブルも旅の醍醐味</strong>よ。道に迷う、雨に降られる、説法が空振りする、予定と違う相手が現れる——起きたら日記に正直に書くこと。無理に成功談にしないのが天人の矜持ね。備えとして、前日に<strong>予備の行き先</strong>も決めておくの。</li>
               </ul>
@@ -418,7 +478,7 @@ export function App() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs font-semibold text-[var(--dim)]">{c.area}{c.address ? `・${c.address}` : ""}</p>
-                      <p className="mt-2 text-sm leading-relaxed">{c.summary}</p>
+                      <Md text={c.summary} className="mt-2 text-sm leading-relaxed" />
                       <dl className="mt-3 space-y-1 text-sm">
                         {c.food && <div><dt className="inline font-bold text-[var(--peach)]">食べたいもの：</dt><dd className="inline">{c.food}</dd></div>}
                         {c.characterName && <div><dt className="inline font-bold text-[var(--peach)]">説法相手：</dt><dd className="inline">{c.characterName}{c.sermonTheme ? `（${c.sermonTheme}）` : ""}</dd></div>}
@@ -517,29 +577,31 @@ export function App() {
                               </div>
                             )}
                           </dl>
-                          {e.expenseNote && <p className="mt-2 whitespace-pre-wrap leading-relaxed">{e.expenseNote}</p>}
+                          {e.expenseNote && <Md text={e.expenseNote} className="mt-2 leading-relaxed" />}
                         </div>
                       )}
                       <dl className="mt-3 space-y-2 text-sm leading-relaxed">
                         {e.place && <div><dt className="font-bold text-[var(--peach)]">訪れた場所</dt><dd>{e.place}</dd></div>}
                         {e.food && <div><dt className="font-bold text-[var(--peach)]">食べたもの</dt><dd>{e.food}</dd></div>}
                         {e.characterName && <div><dt className="font-bold text-[var(--peach)]">説法相手</dt><dd>{e.characterName}</dd></div>}
-                        {e.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="font-sermon whitespace-pre-wrap text-base leading-loose">{e.sermon}</dd></div>}
-                        {e.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="font-diary whitespace-pre-wrap text-base leading-loose">{e.body}</dd></div>}
-                        {e.withBunta && e.buntaNote && <div><dt className="font-bold text-[var(--peach)]">文太の様子</dt><dd className="whitespace-pre-wrap">{e.buntaNote}</dd></div>}
+                        {e.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="font-sermon text-base leading-loose"><Md text={e.sermon} /></dd></div>}
+                        {e.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="font-diary text-base leading-loose"><Md text={e.body} /></dd></div>}
+                        {e.withBunta && e.buntaNote && <div><dt className="font-bold text-[var(--peach)]">文太の様子</dt><dd><Md text={e.buntaNote} /></dd></div>}
                       </dl>
                       {(e.trouble || e.unexpectedName || e.unexpectedNote) && (
                         <div className="mt-3 rounded-2xl bg-[var(--bg)] p-4 text-sm leading-relaxed">
                           <h4 className="font-bold">旅の醍醐味</h4>
                           {e.trouble && (
-                            <p className="mt-2 whitespace-pre-wrap">
-                              <span className="font-bold text-[var(--peach)]">トラブル・失敗{e.troubleKind ? `（${e.troubleKind}）` : ""}：</span>{e.trouble}
-                            </p>
+                            <div className="mt-2">
+                              <span className="font-bold text-[var(--peach)]">トラブル・失敗{e.troubleKind ? `（${e.troubleKind}）` : ""}：</span>
+                              <Md text={e.trouble} />
+                            </div>
                           )}
                           {(e.unexpectedName || e.unexpectedNote) && (
-                            <p className="mt-2 whitespace-pre-wrap">
-                              <span className="font-bold text-[var(--peach)]">思いがけない出会い{e.unexpectedName ? `（${e.unexpectedName}）` : ""}：</span>{e.unexpectedNote}
-                            </p>
+                            <div className="mt-2">
+                              <span className="font-bold text-[var(--peach)]">思いがけない出会い{e.unexpectedName ? `（${e.unexpectedName}）` : ""}：</span>
+                              {e.unexpectedNote && <Md text={e.unexpectedNote} />}
+                            </div>
                           )}
                         </div>
                       )}
@@ -559,7 +621,6 @@ export function App() {
             {tab === "rules" && (
             <footer className="mt-10 text-center text-xs leading-relaxed text-[var(--dim)]">
               <p>出発地：千葉県船橋市（船橋法典駅・馬込沢駅）／日付は気まま（月4回は目安・決まった曜日なし）／移動：自転車・徒歩・バイク・車・飛行（自転車程度・何処へでも）・飛行機（海外）</p>
-              <p>出かける前日には必ず声をかけ、天候を考える。小雨程度なら延期か車で出かける。予算の目安は近場の日帰り¥5,000、遠出の日帰り¥10,000、海外（1〜2泊）¥90,000で行き先ごとに内訳を決める。3ヶ月に1回程度は飛行機で海外へ、日帰りじゃなくてもよい。その回は文太は留守番。たまには文太も連れて行く、その回は天気の良い日にペット連れでも入れるお店へ。写真は1回5枚前後。失敗や思いがけない出会いも旅の醍醐味として日記に残す。場所と食べ物の情報は出典リンク先で最新を確認してね。説法は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりよ。その出会いは天人の遊びね。</p>
             </footer>
             )}
           </>
@@ -686,7 +747,7 @@ function PlanCard(props: {
             {candidate.characterName && <>説法相手：{candidate.characterName}</>}
           </p>
         )}
-        {plan.notes && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{plan.notes}</p>}
+        {plan.notes && <Md text={plan.notes} className="mt-2 text-sm leading-relaxed" />}
 
         <div className="mt-5 rounded-2xl bg-[var(--bg)] p-4">
           <h4 className="font-bold">前日の準備（{fmtDate(prevDay(plan.date))}に報告） <span className="text-sm text-[var(--dim)]">{doneCount}/{plan.prep.length} 済み</span></h4>
