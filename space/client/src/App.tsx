@@ -523,8 +523,8 @@ export function App() {
                         {e.place && <div><dt className="font-bold text-[var(--peach)]">訪れた場所</dt><dd>{e.place}</dd></div>}
                         {e.food && <div><dt className="font-bold text-[var(--peach)]">食べたもの</dt><dd>{e.food}</dd></div>}
                         {e.characterName && <div><dt className="font-bold text-[var(--peach)]">説法相手</dt><dd>{e.characterName}</dd></div>}
-                        {e.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="whitespace-pre-wrap">{e.sermon}</dd></div>}
-                        {e.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="whitespace-pre-wrap">{e.body}</dd></div>}
+                        {e.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="font-sermon whitespace-pre-wrap text-base leading-loose">{e.sermon}</dd></div>}
+                        {e.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="font-diary whitespace-pre-wrap text-base leading-loose">{e.body}</dd></div>}
                         {e.withBunta && e.buntaNote && <div><dt className="font-bold text-[var(--peach)]">文太の様子</dt><dd className="whitespace-pre-wrap">{e.buntaNote}</dd></div>}
                       </dl>
                       {(e.trouble || e.unexpectedName || e.unexpectedNote) && (

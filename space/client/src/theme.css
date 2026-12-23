@@ -3,7 +3,7 @@
    other rule is a build error, and it is reported against a line number in the
    expanded Tailwind output, far past the end of this file, so the message
    cannot point you at the mistake. */
-/* @import url('https://fonts.googleapis.com/css2?family=Your+Font:wght@400..700&display=swap'); */
+@import url('https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Zen+Kurenaido&display=swap');
 @import "tailwindcss";
 @import "tailwindcss-safe-area";
 
@@ -70,3 +70,6 @@
 
 body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif; }
 .font-mincho { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; }
+/* 旅日記の手書き風フォント（tenの選択、2026-12-23）: 本文は温かみのZen Kurenaido、説法は品格のKlee One */
+.font-diary { font-family: "Zen Kurenaido", "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif; }
+.font-sermon { font-family: "Klee One", "Hiragino Mincho ProN", "Yu Mincho", serif; }
