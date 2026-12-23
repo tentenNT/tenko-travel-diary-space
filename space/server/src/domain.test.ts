@@ -3,6 +3,7 @@ import {
   checkEndDate,
   dateStr,
   endDateStr,
+  isMuseWriteViewer,
   isRealCalendarDate,
   photoKeysOf,
   SEED_FIRST_PLAN,
@@ -104,5 +105,57 @@ describe("SEED_FIRST_PLAN（第1回の確定計画）", () => {
     expect(SEED_FIRST_PLAN.notes).toContain("10:30参拝");
     expect(SEED_FIRST_PLAN.notes).toContain("12:00ごろ帰宅");
     expect(SEED_FIRST_PLAN.notes).toContain("合計4,700円");
+  });
+});
+
+describe("isMuseWriteViewer（書き込みはてんこ経由だけ許可する）", () => {
+  test("Museがチャットから実行した場合（delegate=agent）は許可する", () => {
+    expect(isMuseWriteViewer({ source: "local", delegate: "agent", isOwner: true })).toBe(true);
+  });
+
+  test("定期仕事から実行した場合（delegate=schedule）は許可する", () => {
+    expect(isMuseWriteViewer({ source: "local", delegate: "schedule", isOwner: true })).toBe(true);
+  });
+
+  test("人がページから直接呼んだ場合（delegateなし）は所有者でも拒否する", () => {
+    expect(isMuseWriteViewer({ source: "local", isOwner: true })).toBe(false);
+  });
+
+  test("共有リンク経由（cloudflare）は拒否する", () => {
+    expect(isMuseWriteViewer({ source: "cloudflare", isOwner: true })).toBe(false);
+    expect(isMuseWriteViewer({ source: "cloudflare", isOwner: false })).toBe(false);
+  });
+
+  test("接続相手（peer）は拒否する", () => {
+    expect(isMuseWriteViewer({ source: "peer", isOwner: false })).toBe(false);
+  });
+
+  test("接続相手のためにMuseが実行する場合（onBehalfOf付き）は拒否する", () => {
+    expect(
+      isMuseWriteViewer({
+        source: "local",
+        delegate: "agent",
+        isOwner: false,
+        onBehalfOf: { source: "peer", museId: "x", role: "use" },
+      }),
+    ).toBe(false);
+    // isOwner が true でも onBehalfOf が付いていれば拒否する
+    expect(
+      isMuseWriteViewer({
+        source: "local",
+        delegate: "agent",
+        isOwner: true,
+        onBehalfOf: { source: "peer", museId: "x", role: "use" },
+      }),
+    ).toBe(false);
+  });
+
+  test("viewerが無い実行は拒否する", () => {
+    expect(isMuseWriteViewer(undefined)).toBe(false);
+    expect(isMuseWriteViewer(null)).toBe(false);
+  });
+
+  test("想定外のdelegate値は拒否する", () => {
+    expect(isMuseWriteViewer({ source: "local", delegate: "page", isOwner: true })).toBe(false);
   });
 });
