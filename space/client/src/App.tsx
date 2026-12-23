@@ -1,8 +1,6 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
-import type { Actions } from "../../server/src/actions";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
 import tenkoImg from "./assets/tenko.png";
@@ -14,31 +12,16 @@ import hokekyojiImg from "./assets/hokekyoji.jpg";
 import flightSampleImg from "./assets/flight-sample.webp";
 import buntaImg from "./assets/bunta.jpg";
 
-const FIELDS = actionFields<typeof Actions>();
-
 type State = ApiResponse<typeof api, "getState">;
 type Candidate = State["candidates"][number];
 type Plan = State["plans"][number];
-type Entry = State["entries"][number];
 
 const IMAGES: Record<string, string> = {
   market: marketImg, andersen: andersenImg, daijingu: daijinguImg,
   sanbanze: sanbanzeImg, hokekyoji: hokekyojiImg,
 };
-const TRANSPORTS: { value: string; label: string }[] = [
-  { value: "自転車", label: "自転車" },
-  { value: "徒歩", label: "徒歩（頑張って歩く・旅費0円）" },
-  { value: "飛行", label: "飛行（自転車程度・何処へでも行ける）" },
-  { value: "バイク", label: "バイク" },
-  { value: "車", label: "車（小雨の日に思いきって）" },
-  { value: "電車＋徒歩", label: "電車＋徒歩" },
-  { value: "飛行機", label: "飛行機（海外へ・3ヶ月に1回程度）" },
-];
 // 予算の目安は3段。行き先ごとに内訳を決める。
 const BUDGET_TIERS = "近場の日帰りは¥5,000目安、遠出の日帰りは¥10,000目安、海外（1〜2泊）は¥90,000目安で、行き先ごとに内訳を決めるのよ。";
-const DEPARTS = ["船橋法典駅", "馬込沢駅", "成田空港", "羽田空港"];
-// トラブルも旅の醍醐味。種類はこの中から（空欄＝順調だった回）。
-const TROUBLE_KINDS = ["移動・天気", "お店・営業", "説法", "予算", "文太", "その他"];
 const PHOTO_CAPTIONS: Record<string, string> = {
   market: "船橋市地方卸売市場（船橋市場）",
   daijingu: "船橋大神宮（意富比神社）の灯明台",
@@ -51,10 +34,6 @@ const EXTRA_PHOTOS: Record<string, string[]> = { market: ["market", "daijingu"] 
 
 function yenFmt(n: number): string {
   return `¥${n.toLocaleString("ja-JP")}`;
-}
-function parseYen(v: string): number {
-  const n = Number(v.replace(/[^0-9]/g, ""));
-  return Number.isFinite(n) ? Math.min(n, 10000000) : 0;
 }
 
 function fmtDate(d: string): string {
@@ -83,25 +62,9 @@ function nightsLabel(date: string, endDate: string): string {
 function dateRangeLabel(date: string, endDate: string): string {
   return endDate && endDate > date ? `${fmtDate(date)}〜${fmtDate(endDate)}${nightsLabel(date, endDate)}` : fmtDate(date);
 }
-function todayStr(): string {
-  const t = new Date();
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-}
-// 日付は気まま。決まった曜日はないので、新しい予定の初期値は「明日」から自由に変える。
-function tomorrowStr(): string {
-  const t = new Date(); t.setHours(0, 0, 0, 0);
-  t.setDate(t.getDate() + 1);
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-}
 
-const inputCls = "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-base text-[var(--text)]";
-const labelCls = "block text-sm font-semibold text-[var(--dim)] mb-1";
 const btnPrimary = "rounded-full bg-[var(--accent)] px-5 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-50 min-h-11";
 const btnGhost = "rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] disabled:opacity-50 min-h-10";
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <div><span className={labelCls}>{label}</span>{children}</div>;
-}
 
 // Markdown サブセットの描画（tenの決定、2026-12-23）。HTML は解釈せず、
 // すべて React のテキストノードとして描く。記法のない文章は段落としてそのまま出る。
@@ -152,96 +115,10 @@ function Md({ text, className }: { text: string; className?: string }) {
   );
 }
 
-function TransportSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <>
-      <select className={inputCls} value={value} onChange={(e) => onChange(e.target.value)} aria-label="移動手段">
-        {TRANSPORTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-        {!TRANSPORTS.some((t) => t.value === value) && <option value={value}>{value}</option>}
-      </select>
-      {value === "飛行" && (
-        <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-          飛行の性能は自転車程度（速度も体力も）。ただし何処でも使えて何処へでも行ける自転車、という扱いよ。便利でしょ？
-        </p>
-      )}
-      {value === "徒歩" && (
-        <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">歩けば旅費は0円。低予算の味方ね。その分、食事とお土産に回せるわ。</p>
-      )}
-      {value === "飛行機" && (
-        <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-          3ヶ月に1回程度は、飛行機に乗って海外へ行ってもいいのよ。その際は日帰りじゃなくても大丈夫。予算は海外（1〜2泊）¥90,000目安で、行き先ごとに航空券・宿泊・食事・お土産の内訳を決めること。海外回は文太は留守番ね。
-        </p>
-      )}
-      {value === "車" && (
-        <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-          小雨程度なら、諦めて延期するのも、思いきって車で出かけるのもありよ。車の回は燃料費（目安は1kmあたり約15円）と駐車場代を予算に入れること。
-        </p>
-      )}
-    </>
-  );
-}
-
-function BuntaToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="rounded-2xl bg-[var(--surface)] p-4">
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
-        <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={value}
-          onChange={(e) => onChange(e.target.checked)} aria-label="文太も連れて行く" />
-        文太も連れて行く（文太同伴回）
-      </label>
-      <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-        毎回じゃなくて、数回に一度くらい。あの子は外が好きだからね。その回はペット連れでも入れるお店・場所を選んで、文太用の準備（リード・水・うんち袋・同伴条件の確認）も付けるわ。移動は徒歩中心で、無理のない距離にしなさい。
-      </p>
-    </div>
-  );
-}
-
-type PhotoDraft = { base64: string; mimeType: string; preview: string };
-
-// 旅写真を長辺1600pxのJPEGに縮めてから送る（blob保存用）。
-async function fileToPhoto(file: File): Promise<PhotoDraft> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("写真を読み込めなかったわ"));
-      el.src = url;
-    });
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const cx = canvas.getContext("2d");
-    if (!cx) throw new Error("写真を処理できなかったわ");
-    cx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob) throw new Error("写真を処理できなかったわ");
-    const buf = new Uint8Array(await blob.arrayBuffer());
-    return { base64: bytesToBase64(buf), mimeType: "image/jpeg", preview: URL.createObjectURL(blob) };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function YenInput({ label, value, onChange, fieldProps }: {
-  label: string; value: string; onChange: (v: string) => void;
-  fieldProps?: Record<string, unknown>;
-}) {
-  return (
-    <Field label={label}>
-      <div className="flex items-center gap-1">
-        <span aria-hidden="true" className="text-[var(--dim)]">¥</span>
-        <input
-          className={inputCls} {...fieldProps} type="number" inputMode="numeric"
-          value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
-          placeholder="0"
-        />
-      </div>
-    </Field>
-  );
-}
-
+// 画面は閲覧専用（tenの決定、2026-12-23）。候補・予定・日記の投入と変更は
+// てんことの直接のやり取りで決め、てんこがサーバーアクション経由で行う。
+// 画面に残す操作は、タブ切り替え、日記カードの開閉、候補の「出典を見る」、
+// 文太フィルター、準備チェックリストのチェックだけ。
 export function App() {
   const queryClient = useQueryClient();
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
@@ -256,20 +133,7 @@ export function App() {
   });
 
   const togglePrep = useMutation(mut((v: { id: number; done: boolean }) => api.togglePrep(v), ""));
-  const addPrep = useMutation(mut((v: { planId: number; label: string }) => api.addPrep(v), "準備項目を追加したわよ。"));
-  const deletePrep = useMutation(mut((v: { id: number }) => api.deletePrep(v), "準備項目を消したわ。"));
-  const createPlan = useMutation(mut((v: Parameters<typeof api.createPlan>[0]) => api.createPlan(v), "次の旅を手帳に書いたわよ。出かける前日には必ず声をかけて、準備を報告するからね。"));
-  const updatePlan = useMutation(mut((v: Parameters<typeof api.updatePlan>[0]) => api.updatePlan(v), "予定を書き換えたわ。"));
-  const deletePlan = useMutation(mut((v: { id: number }) => api.deletePlan(v), "予定を取り消したわ。"));
-  const deleteCandidate = useMutation(mut((v: { id: number }) => api.deleteCandidate(v), "候補から外したわ。"));
-  const addEntry = useMutation(mut((v: Parameters<typeof api.addEntry>[0]) => api.addEntry(v), "旅日記に記録したわよ。地上もなかなか悪くないわね。"));
-  const updateEntry = useMutation(mut((v: Parameters<typeof api.updateEntry>[0]) => api.updateEntry(v), "日記を書き直したわ。"));
-  const deleteEntry = useMutation(mut((v: { id: number }) => api.deleteEntry(v), "日記を消したわ。"));
 
-  const [planFormFor, setPlanFormFor] = useState<Candidate | null>(null);
-  const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
-  const [entryForm, setEntryForm] = useState<{ plan: Plan | null; entry: Entry | null } | null>(null);
-  const [prepDraft, setPrepDraft] = useState<Record<number, string>>({});
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
@@ -400,19 +264,7 @@ export function App() {
                   plan={nextPlan}
                   candidate={data.candidates.find((c) => c.id === nextPlan.candidateId)}
                   hero
-                  prepDraft={prepDraft[nextPlan.id] ?? ""}
-                  onPrepDraft={(v) => setPrepDraft((s) => ({ ...s, [nextPlan.id]: v }))}
                   onTogglePrep={(id, done) => togglePrep.mutate({ id, done })}
-                  onAddPrep={() => {
-                    const label = (prepDraft[nextPlan.id] ?? "").trim();
-                    if (!label) { setError("準備項目を入力してから追加してちょうだい。"); return; }
-                    addPrep.mutate({ planId: nextPlan.id, label });
-                    setPrepDraft((s) => ({ ...s, [nextPlan.id]: "" }));
-                  }}
-                  onDeletePrep={(id) => deletePrep.mutate({ id })}
-                  onEdit={() => setEditingPlan(nextPlan)}
-                  onDelete={() => deletePlan.mutate({ id: nextPlan.id })}
-                  onRecord={() => setEntryForm({ plan: nextPlan, entry: null })}
                 />
               ) : (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5">
@@ -426,19 +278,7 @@ export function App() {
                       key={p.id}
                       plan={p}
                       candidate={data.candidates.find((c) => c.id === p.candidateId)}
-                      prepDraft={prepDraft[p.id] ?? ""}
-                      onPrepDraft={(v) => setPrepDraft((s) => ({ ...s, [p.id]: v }))}
                       onTogglePrep={(id, done) => togglePrep.mutate({ id, done })}
-                      onAddPrep={() => {
-                        const label = (prepDraft[p.id] ?? "").trim();
-                        if (!label) { setError("準備項目を入力してから追加してちょうだい。"); return; }
-                        addPrep.mutate({ planId: p.id, label });
-                        setPrepDraft((s) => ({ ...s, [p.id]: "" }));
-                      }}
-                      onDeletePrep={(id) => deletePrep.mutate({ id })}
-                      onEdit={() => setEditingPlan(p)}
-                      onDelete={() => deletePlan.mutate({ id: p.id })}
-                      onRecord={() => setEntryForm({ plan: p, entry: null })}
                     />
                   ))}
                 </div>
@@ -484,13 +324,11 @@ export function App() {
                         {c.characterName && <div><dt className="inline font-bold text-[var(--peach)]">説法相手：</dt><dd className="inline">{c.characterName}{c.sermonTheme ? `（${c.sermonTheme}）` : ""}</dd></div>}
                         {c.petFriendly && c.petNote && <div><dt className="inline font-bold text-[var(--peach)]">文太同伴：</dt><dd className="inline">{c.petNote}</dd></div>}
                       </dl>
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button type="button" className={btnPrimary} onClick={() => setPlanFormFor(c)}>この旅を計画する</button>
-                        {c.sourceUrl && (
+                      {c.sourceUrl && (
+                        <div className="mt-4 flex flex-wrap gap-2">
                           <a href={c.sourceUrl} target="_blank" rel="noreferrer" className={`${btnGhost} inline-flex items-center`}>出典を見る</a>
-                        )}
-                        <button type="button" className={btnGhost} aria-label={`${c.name}を候補から削除`} onClick={() => deleteCandidate.mutate({ id: c.id })}>削除</button>
-                      </div>
+                        </div>
+                      )}
                     </div>
                   </article>
                 ))}
@@ -605,10 +443,6 @@ export function App() {
                           )}
                         </div>
                       )}
-                      <div className="mt-4 flex gap-2">
-                        <button type="button" className={btnGhost} onClick={() => setEntryForm({ plan: null, entry: e })}>書き直す</button>
-                        <button type="button" className={btnGhost} aria-label={`${e.title}を削除`} onClick={() => deleteEntry.mutate({ id: e.id })}>削除</button>
-                      </div>
                       </>
                       )}
                     </article>
@@ -627,64 +461,13 @@ export function App() {
         )}
       </main>
 
-      {planFormFor !== null && (
-        <Modal title="旅の予定を立てる" onClose={() => setPlanFormFor(null)}>
-          <PlanForm
-            candidate={planFormFor}
-            busy={createPlan.isPending}
-            onSubmit={(v) => { createPlan.mutate(v); setPlanFormFor(null); setTab("upcoming"); }}
-          />
-        </Modal>
-      )}
-      {editingPlan && (
-        <Modal title="予定を書き換える" onClose={() => setEditingPlan(null)}>
-          <PlanEditForm
-            plan={editingPlan}
-            busy={updatePlan.isPending}
-            onSubmit={(v) => { updatePlan.mutate(v); setEditingPlan(null); }}
-          />
-        </Modal>
-      )}
-      {entryForm && (
-        <Modal title={entryForm.entry ? "日記を書き直す" : "旅日記を書く"} onClose={() => setEntryForm(null)}>
-          <EntryForm
-            plan={entryForm.plan}
-            entry={entryForm.entry}
-            busy={addEntry.isPending || updateEntry.isPending}
-            onSubmit={(v) => {
-              const { removePhoto, planId, ...rest } = v;
-              if (entryForm.entry) updateEntry.mutate({ ...rest, removePhoto, id: entryForm.entry.id });
-              else addEntry.mutate({ ...rest, planId });
-              setEntryForm(null);
-              setTab("diary");
-            }}
-          />
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[var(--bg)] p-5 pb-safe sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-mincho text-xl font-bold">{title}</h2>
-          <button type="button" className={btnGhost} onClick={onClose} aria-label="閉じる">閉じる</button>
-        </div>
-        {children}
-      </div>
     </div>
   );
 }
 
 function PlanCard(props: {
   plan: Plan; candidate?: Candidate; hero?: boolean;
-  prepDraft: string; onPrepDraft: (v: string) => void;
   onTogglePrep: (id: number, done: boolean) => void;
-  onAddPrep: () => void; onDeletePrep: (id: number) => void;
-  onEdit: () => void; onDelete: () => void; onRecord: () => void;
 }) {
   const { plan, candidate } = props;
   const days = daysUntil(plan.date);
@@ -706,7 +489,7 @@ function PlanCard(props: {
       <div className="p-5">
         <p className="text-sm font-bold text-[var(--accent)]">
           {dateRangeLabel(plan.date, plan.endDate)}
-          {plan.status === "planned" && (days === 0 ? "・今日よ！" : days === 1 ? "・明日よ。前日の準備を報告するわ" : days > 1 ? `・あと${days}日` : "・日付が過ぎているわ。書き換えなさい")}
+          {plan.status === "planned" && (days === 0 ? "・今日よ！" : days === 1 ? "・明日よ。前日の準備を報告するわ" : days > 1 ? `・あと${days}日` : "・日付が過ぎているわ")}
           {plan.status === "done" && "・完了"}
           {plan.status === "cancelled" && "・中止"}
         </p>
@@ -733,7 +516,7 @@ function PlanCard(props: {
           <span className="font-bold text-[var(--peach)]">予算：</span>
           {plan.budgetYen > 0
             ? <>{yenFmt(plan.budgetYen)}<span className="text-[var(--dim)]">（旅費・宿泊・食事・お土産込み。{BUDGET_TIERS}）</span></>
-            : <span className="text-[var(--dim)]">未設定よ。「予定を変更」から決めなさい（{BUDGET_TIERS}）</span>}
+            : <span className="text-[var(--dim)]">未設定よ。予算は私が決めるわ（{BUDGET_TIERS}）</span>}
         </p>
         {plan.withBunta && (
           <p className="mt-2 text-sm leading-relaxed">
@@ -764,324 +547,13 @@ function PlanCard(props: {
                   />
                   <span className={item.done ? "text-[var(--dim)] line-through" : ""}>{item.label}</span>
                 </label>
-                <button type="button" className="min-h-10 px-2 text-sm text-[var(--dim)]" aria-label={`${item.label}を削除`} onClick={() => props.onDeletePrep(item.id)}>削除</button>
               </li>
             ))}
           </ul>
-          <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); props.onAddPrep(); }}>
-            <input
-              className={inputCls}
-              {...FIELDS.addPrep.label} value={props.prepDraft}
-              onChange={(e) => props.onPrepDraft(e.target.value)}
-              placeholder="準備するものを追加"
-              aria-label="準備項目を追加"
-            />
-            <button type="submit" className={`${btnGhost} shrink-0`}>追加</button>
-          </form>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {plan.status === "planned" && <button type="button" className={btnPrimary} onClick={props.onRecord}>帰ったら日記を書く</button>}
-          <button type="button" className={btnGhost} onClick={props.onEdit}>予定を変更</button>
-          <button type="button" className={btnGhost} aria-label={`${plan.title}を削除`} onClick={props.onDelete}>予定を削除</button>
-        </div>
       </div>
     </article>
   );
 }
 
-function PlanForm({ candidate, busy, onSubmit }: {
-  candidate: Candidate | null; busy: boolean;
-  onSubmit: (v: Parameters<typeof api.createPlan>[0]) => void;
-}) {
-  const [title, setTitle] = useState(candidate ? `${candidate.name}へ` : "");
-  const [date, setDate] = useState(tomorrowStr());
-  const [endDate, setEndDate] = useState("");
-  const [transport, setTransport] = useState("自転車");
-  const [departFrom, setDepartFrom] = useState("船橋法典駅");
-  const [notes, setNotes] = useState(candidate?.sermonTheme ? `説法の主題：${candidate.sermonTheme}` : "");
-  const [budget, setBudget] = useState("5000");
-  const [withBunta, setWithBunta] = useState(candidate?.petFriendly ?? false);
-  const [err, setErr] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) { setErr("旅の題名を入れてちょうだい。"); return; }
-    if (endDate && endDate < date) { setErr("終了日は出かける日以降にしてちょうだい。"); return; }
-    if (transport === "飛行機" && withBunta) { setErr("海外回は文太は留守番よ。文太同伴を外してちょうだい。"); return; }
-    onSubmit({ candidateId: candidate?.id ?? null, title: title.trim(), date, endDate, transport, departFrom, notes: notes.trim(), budgetYen: parseYen(budget), withBunta });
-  };
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <Field label="旅の題名"><input className={inputCls} {...FIELDS.createPlan.title} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="旅の題名" /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="出かける日"><input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} aria-label="出かける日" /></Field>
-        <Field label="終了日（任意・泊まる場合）"><input type="date" className={inputCls} value={endDate} min={date} onChange={(e) => setEndDate(e.target.value)} aria-label="終了日" /></Field>
-        <Field label="移動手段">
-          <TransportSelect value={transport} onChange={(v) => { setTransport(v); if (v === "飛行機") { setWithBunta(false); if (budget === "5000" || budget === "") setBudget("90000"); } }} />
-        </Field>
-        <Field label="出発地">
-          <select className={inputCls} value={departFrom} onChange={(e) => setDepartFrom(e.target.value)} aria-label="出発地">
-            {DEPARTS.map((t) => <option key={t} value={t}>{t}</option>)}
-            {!DEPARTS.includes(departFrom) && <option value={departFrom}>{departFrom}</option>}
-          </select>
-        </Field>
-      </div>
-      {endDate && endDate > date && <p className="-mt-2 text-xs text-[var(--dim)]">{dateRangeLabel(date, endDate)}の旅ね。宿泊費も予算の内訳に入れること。</p>}
-      <BuntaToggle value={withBunta} onChange={(v) => { setWithBunta(v); if (v) setTransport("徒歩"); }} />
-      {transport === "飛行機" && <p className="-mt-2 text-xs font-semibold text-[var(--peach)]">海外回は文太は留守番よ。世話を頼む準備も自動で付くわ。</p>}
-      <YenInput label="予算（旅費・宿泊・食事・お土産込み）" value={budget} onChange={setBudget} fieldProps={FIELDS.createPlan.budgetYen} />
-      <p className="-mt-2 text-xs text-[var(--dim)]">{BUDGET_TIERS}歩いたり自転車・飛行なら旅費は0円、車なら燃料費（1kmあたり約15円が目安）と駐車場代も入れるのよ。</p>
-      <Field label="メモ"><textarea className={inputCls} {...FIELDS.createPlan.notes} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="メモ" /></Field>
-      <p className="text-sm text-[var(--dim)]">日付は気ままでいいわ。出かける前日（{fmtDate(prevDay(date))}）には必ず声をかけて、天候を見て準備を報告するわ。小雨なら延期か車も考えなさい。準備リストは自動で付くからね。</p>
-      {err && <p role="alert" className="text-sm font-semibold text-[var(--peach)]">{err}</p>}
-      <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>この予定で決める</button>
-    </form>
-  );
-}
-
-function PlanEditForm({ plan, busy, onSubmit }: {
-  plan: Plan; busy: boolean;
-  onSubmit: (v: Parameters<typeof api.updatePlan>[0]) => void;
-}) {
-  const [title, setTitle] = useState(plan.title);
-  const [date, setDate] = useState(plan.date);
-  const [endDate, setEndDate] = useState(plan.endDate);
-  const [transport, setTransport] = useState(plan.transport);
-  const [departFrom, setDepartFrom] = useState(plan.departFrom);
-  const [notes, setNotes] = useState(plan.notes);
-  const [budget, setBudget] = useState(plan.budgetYen > 0 ? String(plan.budgetYen) : "");
-  const [status, setStatus] = useState<Plan["status"]>(plan.status);
-  const [withBunta, setWithBunta] = useState(plan.withBunta);
-  const [err, setErr] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) { setErr("旅の題名を入れてちょうだい。"); return; }
-    if (endDate && endDate < date) { setErr("終了日は出かける日以降にしてちょうだい。"); return; }
-    if (transport === "飛行機" && withBunta) { setErr("海外回は文太は留守番よ。文太同伴を外してちょうだい。"); return; }
-    onSubmit({ id: plan.id, title: title.trim(), date, endDate, transport, departFrom, notes: notes.trim(), budgetYen: parseYen(budget), withBunta, status });
-  };
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <Field label="旅の題名"><input className={inputCls} {...FIELDS.updatePlan.title} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="旅の題名" /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="出かける日"><input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} aria-label="出かける日" /></Field>
-        <Field label="終了日（任意・泊まる場合）"><input type="date" className={inputCls} value={endDate} min={date} onChange={(e) => setEndDate(e.target.value)} aria-label="終了日" /></Field>
-        <Field label="状態">
-          <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as Plan["status"])} aria-label="状態">
-            <option value="planned">予定</option><option value="done">完了</option><option value="cancelled">中止</option>
-          </select>
-        </Field>
-        <Field label="移動手段">
-          <TransportSelect value={transport} onChange={(v) => { setTransport(v); if (v === "飛行機") setWithBunta(false); }} />
-        </Field>
-        <Field label="出発地">
-          <select className={inputCls} value={departFrom} onChange={(e) => setDepartFrom(e.target.value)} aria-label="出発地">
-            {DEPARTS.map((t) => <option key={t} value={t}>{t}</option>)}
-            {!DEPARTS.includes(departFrom) && <option value={departFrom}>{departFrom}</option>}
-          </select>
-        </Field>
-      </div>
-      {endDate && endDate > date && <p className="-mt-2 text-xs text-[var(--dim)]">{dateRangeLabel(date, endDate)}の旅ね。宿泊費も予算の内訳に入れること。</p>}
-      <BuntaToggle value={withBunta} onChange={setWithBunta} />
-      {transport === "飛行機" && <p className="-mt-2 text-xs font-semibold text-[var(--peach)]">海外回は文太は留守番よ。世話を頼む準備も自動で付くわ。</p>}
-      <YenInput label="予算（旅費・宿泊・食事・お土産込み）" value={budget} onChange={setBudget} fieldProps={FIELDS.updatePlan.budgetYen} />
-      <p className="-mt-2 text-xs text-[var(--dim)]">{BUDGET_TIERS}節約版と贅沢版で迷ったら、ここに上限を書いておきなさい。</p>
-      <Field label="メモ"><textarea className={inputCls} {...FIELDS.updatePlan.notes} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="メモ" /></Field>
-      {err && <p role="alert" className="text-sm font-semibold text-[var(--peach)]">{err}</p>}
-      <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>書き換える</button>
-    </form>
-  );
-}
-
-function EntryForm({ plan, entry, busy, onSubmit }: {
-  plan: Plan | null; entry: Entry | null; busy: boolean;
-  onSubmit: (v: Parameters<typeof api.addEntry>[0] & { removePhoto: boolean }) => void;
-}) {
-  const [date, setDate] = useState(entry?.date ?? plan?.date ?? todayStr());
-  const [endDate, setEndDate] = useState(entry?.endDate ?? plan?.endDate ?? "");
-  const [title, setTitle] = useState(entry?.title ?? plan?.title ?? "");
-  const [place, setPlace] = useState(entry?.place ?? "");
-  const [transport, setTransport] = useState(entry?.transport ?? plan?.transport ?? "自転車");
-  const [food, setFood] = useState(entry?.food ?? "");
-  const [characterName, setCharacterName] = useState(entry?.characterName ?? "");
-  const [sermon, setSermon] = useState(entry?.sermon ?? "");
-  const [body, setBody] = useState(entry?.body ?? "");
-  const [rating, setRating] = useState(entry?.rating ?? 5);
-  const yenStr = (n: number | undefined) => (n && n > 0 ? String(n) : "");
-  const [budget, setBudget] = useState(yenStr(entry?.budgetYen ?? plan?.budgetYen));
-  const [transportCost, setTransportCost] = useState(yenStr(entry?.transportCostYen));
-  const [foodCost, setFoodCost] = useState(yenStr(entry?.foodCostYen));
-  const [souvenirCost, setSouvenirCost] = useState(yenStr(entry?.souvenirCostYen));
-  const [lodgingCost, setLodgingCost] = useState(yenStr(entry?.lodgingCostYen));
-  const [otherCost, setOtherCost] = useState(yenStr(entry?.otherCostYen));
-  const [expenseNote, setExpenseNote] = useState(entry?.expenseNote ?? "");
-  const [withBunta, setWithBunta] = useState(entry?.withBunta ?? plan?.withBunta ?? false);
-  const [buntaNote, setBuntaNote] = useState(entry?.buntaNote ?? "");
-  const [troubleKind, setTroubleKind] = useState(entry?.troubleKind ?? "");
-  const [trouble, setTrouble] = useState(entry?.trouble ?? "");
-  const [unexpectedName, setUnexpectedName] = useState(entry?.unexpectedName ?? "");
-  const [unexpectedNote, setUnexpectedNote] = useState(entry?.unexpectedNote ?? "");
-  const [photos, setPhotos] = useState<PhotoDraft[]>([]);
-  const [photoCaption, setPhotoCaption] = useState(entry?.photoCaption ?? "");
-  const [removePhoto, setRemovePhoto] = useState(false);
-  const [err, setErr] = useState("");
-  const total = parseYen(transportCost) + parseYen(foodCost) + parseYen(souvenirCost) + parseYen(lodgingCost) + parseYen(otherCost);
-  const budgetN = parseYen(budget);
-
-  const pickPhotos = async (files: FileList | null) => {
-    if (!files) return;
-    setErr("");
-    try {
-      const picked = await Promise.all(Array.from(files).slice(0, 5).map(fileToPhoto));
-      setPhotos(picked);
-      setRemovePhoto(false);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "写真を読み込めなかったわ");
-    }
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) { setErr("日記の題名を入れてちょうだい。"); return; }
-    if (endDate && endDate < date) { setErr("終了日は旅の日以降にしてちょうだい。"); return; }
-    if (transport === "飛行機" && withBunta) { setErr("海外回は文太は留守番よ。文太同伴を外してちょうだい。"); return; }
-    onSubmit({
-      planId: plan?.id ?? entry?.planId ?? null, date, endDate, title: title.trim(), place: place.trim(),
-      transport, food: food.trim(), characterName: characterName.trim(),
-      sermon: sermon.trim(), body: body.trim(), rating,
-      budgetYen: budgetN,
-      transportCostYen: parseYen(transportCost), foodCostYen: parseYen(foodCost),
-      souvenirCostYen: parseYen(souvenirCost), lodgingCostYen: parseYen(lodgingCost), otherCostYen: parseYen(otherCost),
-      expenseNote: expenseNote.trim(),
-      withBunta, buntaNote: buntaNote.trim(),
-      troubleKind: trouble.trim() ? troubleKind : "", trouble: trouble.trim(),
-      unexpectedName: unexpectedName.trim(), unexpectedNote: unexpectedNote.trim(),
-      photoBase64: photos[0]?.base64 ?? null, photoMimeType: photos[0]?.mimeType ?? "image/jpeg",
-      photo2Base64: photos[1]?.base64 ?? null, photo2MimeType: photos[1]?.mimeType ?? "image/jpeg",
-      photo3Base64: photos[2]?.base64 ?? null, photo3MimeType: photos[2]?.mimeType ?? "image/jpeg",
-      photo4Base64: photos[3]?.base64 ?? null, photo4MimeType: photos[3]?.mimeType ?? "image/jpeg",
-      photo5Base64: photos[4]?.base64 ?? null, photo5MimeType: photos[4]?.mimeType ?? "image/jpeg",
-      photoCaption: photoCaption.trim(),
-      removePhoto,
-    });
-  };
-  return (
-    <form onSubmit={submit} className="space-y-3">
-      <Field label="題名"><input className={inputCls} {...FIELDS.addEntry.title} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="題名" /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="旅の日（出発日）"><input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} aria-label="旅の日" /></Field>
-        <Field label="終了日（任意・泊まった場合）"><input type="date" className={inputCls} value={endDate} min={date} onChange={(e) => setEndDate(e.target.value)} aria-label="終了日" /></Field>
-        <Field label="移動手段">
-          <TransportSelect value={transport} onChange={(v) => { setTransport(v); if (v === "飛行機") setWithBunta(false); }} />
-        </Field>
-      </div>
-      <Field label="訪れた場所"><input className={inputCls} {...FIELDS.addEntry.place} value={place} onChange={(e) => setPlace(e.target.value)} aria-label="訪れた場所" /></Field>
-      <Field label="食べたもの"><input className={inputCls} {...FIELDS.addEntry.food} value={food} onChange={(e) => setFood(e.target.value)} aria-label="食べたもの" /></Field>
-      <Field label="説法相手"><input className={inputCls} {...FIELDS.addEntry.characterName} value={characterName} onChange={(e) => setCharacterName(e.target.value)} aria-label="説法相手" placeholder={transport === "飛行機" ? "海外は現地のゲームキャラクター" : "国内は東方キャラクター"} /></Field>
-      <Field label="説法の内容"><textarea className={inputCls} {...FIELDS.addEntry.sermon} rows={3} value={sermon} onChange={(e) => setSermon(e.target.value)} aria-label="説法の内容" /></Field>
-      <Field label="日記本文"><textarea className={inputCls} {...FIELDS.addEntry.body} rows={5} value={body} onChange={(e) => setBody(e.target.value)} aria-label="日記本文" /></Field>
-      <BuntaToggle value={withBunta} onChange={setWithBunta} />
-      {withBunta && (
-        <Field label="文太の様子"><textarea className={inputCls} {...FIELDS.addEntry.buntaNote} rows={3} value={buntaNote} onChange={(e) => setBuntaNote(e.target.value)} aria-label="文太の様子" placeholder="例：テラス席で大人しくしていた。帰り道はご機嫌で歩いた" /></Field>
-      )}
-
-      <fieldset className="rounded-2xl bg-[var(--surface)] p-4">
-        <legend className="px-1 font-bold">トラブルと、思いがけない出会い</legend>
-        <p className="text-xs leading-relaxed text-[var(--dim)]">旅は毎回順調とは限らないわ。失敗や空振り、予定と違う相手との出会いも旅の醍醐味よ。起きたら正直に書くこと。順調だった回は空欄でいいの。</p>
-        <div className="mt-3 space-y-3">
-          <Field label="トラブルの種類">
-            <select className={inputCls} value={troubleKind} onChange={(e) => setTroubleKind(e.target.value)} aria-label="トラブルの種類">
-              <option value="">なし（順調だった）</option>
-              {TROUBLE_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-              {troubleKind && !TROUBLE_KINDS.includes(troubleKind) && <option value={troubleKind}>{troubleKind}</option>}
-            </select>
-          </Field>
-          <Field label="トラブル・失敗（何が起きて、どう切り抜けたか）">
-            <textarea className={inputCls} {...FIELDS.addEntry.trouble} rows={3} value={trouble} onChange={(e) => setTrouble(e.target.value)} aria-label="トラブル・失敗" placeholder="例：道に迷って30分遠回りした。雨に降られて軒先で雨宿り。説法が空振りして相手に逃げられた" />
-          </Field>
-          <Field label="思いがけない相手">
-            <input className={inputCls} {...FIELDS.addEntry.unexpectedName} value={unexpectedName} onChange={(e) => setUnexpectedName(e.target.value)} aria-label="思いがけない相手" placeholder="例：予定にない相手、地元の人" />
-          </Field>
-          <Field label="その出会いの顛末">
-            <textarea className={inputCls} {...FIELDS.addEntry.unexpectedNote} rows={3} value={unexpectedNote} onChange={(e) => setUnexpectedNote(e.target.value)} aria-label="思いがけない出会いの顛末" placeholder="例：説法相手を探していたら、別の相手に逆に説法された" />
-          </Field>
-        </div>
-      </fieldset>
-
-      <fieldset className="rounded-2xl bg-[var(--surface)] p-4">
-        <legend className="px-1 font-bold">予算と費用（準備したものとは別勘定）</legend>
-        <div className="grid grid-cols-2 gap-3">
-          <YenInput label="予算" value={budget} onChange={setBudget} fieldProps={FIELDS.addEntry.budgetYen} />
-          <YenInput label="旅費（交通費）" value={transportCost} onChange={setTransportCost} fieldProps={FIELDS.addEntry.transportCostYen} />
-          <YenInput label="食事代" value={foodCost} onChange={setFoodCost} fieldProps={FIELDS.addEntry.foodCostYen} />
-          <YenInput label="お土産代" value={souvenirCost} onChange={setSouvenirCost} fieldProps={FIELDS.addEntry.souvenirCostYen} />
-          <YenInput label="宿泊費" value={lodgingCost} onChange={setLodgingCost} fieldProps={FIELDS.addEntry.lodgingCostYen} />
-          <YenInput label="その他（入場料など）" value={otherCost} onChange={setOtherCost} fieldProps={FIELDS.addEntry.otherCostYen} />
-        </div>
-        <p className="mt-2 text-sm">
-          合計 <strong>{yenFmt(total)}</strong>
-          {budgetN > 0 && (total <= budgetN
-            ? <>／予算より <strong className="text-[var(--accent)]">{yenFmt(budgetN - total)} 余らせたわ</strong></>
-            : <>／予算を <strong className="text-[var(--peach)]">{yenFmt(total - budgetN)} 超過よ</strong></>)}
-        </p>
-        <p className="mt-1 text-xs text-[var(--dim)]">歩いた・自転車・飛行なら旅費は¥0。車の回は燃料費（1kmあたり約15円が目安）と駐車場代、飛行機の回は航空券を旅費に入れること。泊まった回は宿泊費も合計に入るわ。{BUDGET_TIERS}</p>
-        <div className="mt-3">
-          <Field label="費用メモ（節約の工夫・お土産の内訳）">
-            <textarea className={inputCls} {...FIELDS.addEntry.expenseNote} rows={2} value={expenseNote} onChange={(e) => setExpenseNote(e.target.value)} aria-label="費用メモ" placeholder="例：市場まで歩いて旅費0円。お土産は○○を△△円で" />
-          </Field>
-        </div>
-      </fieldset>
-
-      <fieldset className="rounded-2xl bg-[var(--surface)] p-4">
-        <legend className="px-1 font-bold">旅先の写真（1回5枚前後・最大5枚）</legend>
-        {entry && entry.photoUrls.length > 0 && photos.length === 0 && !removePhoto && (
-          <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {entry.photoUrls.map((u, i) => (
-              <img key={u} src={u} alt={`現在の旅先写真${i + 1}枚目`} className="h-20 w-full rounded-xl object-cover" />
-            ))}
-          </div>
-        )}
-        {photos.length > 0 && (
-          <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {photos.map((p, i) => (
-              <img key={p.preview} src={p.preview} alt={`選んだ旅先写真${i + 1}枚目`} className="h-20 w-full rounded-xl object-cover" />
-            ))}
-          </div>
-        )}
-        <Field label={entry && entry.photoUrls.length > 0 ? "写真を差し替える（最大5枚）" : "写真を選ぶ（最大5枚）"}>
-          <input
-            type="file" accept="image/*" multiple className={inputCls}
-            aria-label="旅先の写真を選ぶ"
-            onChange={(e) => { void pickPhotos(e.target.files); }}
-          />
-        </Field>
-        <div className="mt-3">
-          <Field label="写真の説明">
-            <input className={inputCls} {...FIELDS.addEntry.photoCaption} value={photoCaption} onChange={(e) => setPhotoCaption(e.target.value)} aria-label="写真の説明" placeholder="例：船橋大神宮の灯明台の前で" />
-          </Field>
-        </div>
-        {entry && entry.photoUrls.length > 0 && (
-          <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-3 text-sm">
-            <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={removePhoto}
-              onChange={(e) => { setRemovePhoto(e.target.checked); if (e.target.checked) setPhotos([]); }}
-              aria-label="現在の写真を削除する" />
-            現在の写真を削除する
-          </label>
-        )}
-      </fieldset>
-
-      <Field label="満足度">
-        <div className="flex gap-1" role="radiogroup" aria-label="満足度">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`満足度 ${n}`}
-              className="min-h-11 min-w-11 text-2xl text-[var(--gold)]" onClick={() => setRating(n)}>
-              {n <= rating ? "★" : "☆"}
-            </button>
-          ))}
-        </div>
-      </Field>
-      {err && <p role="alert" className="text-sm font-semibold text-[var(--peach)]">{err}</p>}
-      <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>手帳に刻む</button>
-    </form>
-  );
-}
