@@ -1,5 +1,33 @@
 import { z } from "zod";
 
+// 画面は完全読み取り専用（tenの決定、2026-12-23）。書き込みは、所有者の
+// Muse（てんこ）がチャットや定期仕事からアクションを実行した場合だけ許可する。
+// space-sdk の Viewer 型では、その場合だけ LocalViewer に delegate
+// （"agent" | "schedule"）が付き、isOwner が true になる。人がページから
+// 直接 API を呼んだ場合は delegate が付かず、共有リンク（CloudflareViewer）と
+// 接続相手（PeerViewer）にも delegate は無い。接続相手のために Muse が
+// 実行する場合は onBehalfOf が付き isOwner は false になるため、それも拒否する。
+// viewer 自体が無い実行（ページ起点のタスクなど）も拒否する。
+export type ViewerLike =
+  | {
+      source: string;
+      isOwner?: boolean;
+      delegate?: string;
+      onBehalfOf?: unknown;
+    }
+  | null
+  | undefined;
+
+export function isMuseWriteViewer(viewer: ViewerLike): boolean {
+  return (
+    viewer != null &&
+    viewer.source === "local" &&
+    (viewer.delegate === "agent" || viewer.delegate === "schedule") &&
+    viewer.isOwner === true &&
+    !viewer.onBehalfOf
+  );
+}
+
 // 日付は YYYY-MM-DD の文字列で持ち、実在する暦日だけを受け付ける。
 // 検証は Date.UTC の往復照合で行う（ローカルタイムゾーンに依存しない）。
 // Date.UTC は年 0〜99 を 1900 年代に寄せるため、setUTCFullYear で年を確定させる。

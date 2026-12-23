@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
@@ -115,24 +115,13 @@ function Md({ text, className }: { text: string; className?: string }) {
   );
 }
 
-// 画面は閲覧専用（tenの決定、2026-12-23）。候補・予定・日記の投入と変更は
-// てんことの直接のやり取りで決め、てんこがサーバーアクション経由で行う。
-// 画面に残す操作は、タブ切り替え、日記カードの開閉、候補の「出典を見る」、
-// 文太フィルター、準備チェックリストのチェックだけ。
+// 画面は完全読み取り専用（tenの決定、2026-12-23）。候補・予定・日記・
+// 準備チェックの投入と変更は、てんことの直接のやり取りで決め、てんこが
+// サーバーアクション経由で行う。サーバー側でも、てんこ経由でない書き込みは
+// 拒否する（actions.ts の requireMuseWrite）。画面に残す操作は、タブ切り替え、
+// 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 export function App() {
-  const queryClient = useQueryClient();
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const mut = <T,>(fn: (v: T) => Promise<unknown>, doneMsg: string) => ({
-    mutationFn: fn,
-    onSuccess: () => { setNotice(doneMsg); setError(""); },
-    onError: (e: unknown) => setError(e instanceof Error ? e.message : "保存に失敗しました。もう一度お試しください。"),
-    onSettled: invalidate,
-  });
-
-  const togglePrep = useMutation(mut((v: { id: number; done: boolean }) => api.togglePrep(v), ""));
 
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
@@ -173,8 +162,6 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
         </p>
 
-        {notice && <p role="status" className="mt-4 rounded-xl bg-[var(--surface)] px-4 py-3 text-sm font-semibold">{notice}</p>}
-        {error && <p role="alert" className="mt-4 rounded-xl bg-[var(--surface)] px-4 py-3 text-sm font-semibold text-[var(--peach)]">{error}</p>}
         {state.isPending && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
         {state.error && (
           <div className="py-16 text-center">
@@ -264,7 +251,6 @@ export function App() {
                   plan={nextPlan}
                   candidate={data.candidates.find((c) => c.id === nextPlan.candidateId)}
                   hero
-                  onTogglePrep={(id, done) => togglePrep.mutate({ id, done })}
                 />
               ) : (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5">
@@ -278,8 +264,7 @@ export function App() {
                       key={p.id}
                       plan={p}
                       candidate={data.candidates.find((c) => c.id === p.candidateId)}
-                      onTogglePrep={(id, done) => togglePrep.mutate({ id, done })}
-                    />
+                        />
                   ))}
                 </div>
               )}
@@ -467,7 +452,6 @@ export function App() {
 
 function PlanCard(props: {
   plan: Plan; candidate?: Candidate; hero?: boolean;
-  onTogglePrep: (id: number, done: boolean) => void;
 }) {
   const { plan, candidate } = props;
   const days = daysUntil(plan.date);
@@ -536,17 +520,13 @@ function PlanCard(props: {
           <h4 className="font-bold">前日の準備（{fmtDate(prevDay(plan.date))}に報告） <span className="text-sm text-[var(--dim)]">{doneCount}/{plan.prep.length} 済み</span></h4>
           <ul className="mt-3 space-y-1">
             {plan.prep.map((item) => (
-              <li key={item.id} className="flex items-center gap-2">
-                <label className="flex min-h-10 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-1">
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 shrink-0 accent-[var(--accent)]"
-                    checked={item.done}
-                    onChange={(e) => props.onTogglePrep(item.id, e.target.checked)}
-                    aria-label={item.label}
-                  />
-                  <span className={item.done ? "text-[var(--dim)] line-through" : ""}>{item.label}</span>
-                </label>
+              <li key={item.id} className="flex min-h-10 items-center gap-3 rounded-lg px-2 py-1">
+                <span aria-hidden="true" className={`w-5 shrink-0 text-center font-bold ${item.done ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}>
+                  {item.done ? "✓" : "○"}
+                </span>
+                <span className={item.done ? "text-[var(--dim)] line-through" : ""}>
+                  <span className="sr-only">{item.done ? "済み：" : "未了："}</span>{item.label}
+                </span>
               </li>
             ))}
           </ul>

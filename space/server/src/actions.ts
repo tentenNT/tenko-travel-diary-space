@@ -5,6 +5,7 @@ import {
   checkEndDate,
   dateStr,
   endDateStr,
+  isMuseWriteViewer,
   photoKeysOf,
   SEED_FIRST_PLAN,
   stalePhotoKeys,
@@ -108,6 +109,17 @@ async function storePhotos(
   }
   return { photoBlobKey: keys[0] ?? null, photo2BlobKey: keys[1] ?? null, photo3BlobKey: keys[2] ?? null, photo4BlobKey: keys[3] ?? null, photo5BlobKey: keys[4] ?? null };
 }
+// 書き込みアクションの入口ガード（tenの決定、2026-12-23）。画面は完全
+// 読み取り専用で、追加・変更・削除はてんこ（所有者のMuse）がチャットや
+// 定期仕事から実行した場合だけ許可する。ページからの直接API呼び出し
+// （所有者本人を含む）、共有リンク、接続相手からの書き込みはここで拒否する。
+// 判定条件は domain.ts の isMuseWriteViewer を参照。getState（読み取り）には付けない。
+function requireMuseWrite(ctx: Ctx) {
+  if (!isMuseWriteViewer(ctx.viewer)) {
+    throw new Error("この操作はてんこ経由でだけできます。画面は読み取り専用です");
+  }
+}
+
 function checkOverseasBunta(transport: string, withBunta: boolean) {
   if (transport === "飛行機" && withBunta) throw new Error("海外回は文太は留守番です。withBunta=false にしてください");
 }
@@ -326,6 +338,7 @@ export const Actions = {
     request: z.object({}),
     response: ok,
     async handler(ctx): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.candidates).limit(1);
       if (existing.length > 0) return { ok: true };
@@ -353,6 +366,7 @@ export const Actions = {
     request: z.object({}),
     response: ok,
     async handler(ctx): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.candidates);
       const names = new Set(existing.map((c) => c.name));
@@ -382,6 +396,7 @@ export const Actions = {
     request: z.object({}),
     response: ok,
     async handler(ctx): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       const label = "トラブル時の予備を決める（予備の行き先・雨具・小銭）";
       const planned = (await db.select().from(schema.plans)).filter((p) => p.status === "planned");
@@ -412,6 +427,7 @@ export const Actions = {
     }),
     response: idOut,
     async handler(ctx, args) {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       const { petFriendly, ...rest } = args;
       const [row] = await db.insert(schema.candidates).values({ ...rest, petFriendly: petFriendly ? 1 : 0, imageKey: "", status: "candidate" }).returning();
@@ -426,6 +442,7 @@ export const Actions = {
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       // 参照の孤立を防ぐため、削除前に plans.candidateId を null に戻す。
       // DB 側の外部キー制約は、SQLite のテーブル再構築と PRAGMA foreign_keys の
@@ -454,6 +471,7 @@ export const Actions = {
     }),
     response: idOut,
     async handler(ctx, args) {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       checkEndDate(args.date, args.endDate);
       checkOverseasBunta(args.transport, args.withBunta);
@@ -489,6 +507,7 @@ export const Actions = {
     }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       checkEndDate(args.date, args.endDate);
       checkOverseasBunta(args.transport, args.withBunta);
@@ -518,6 +537,7 @@ export const Actions = {
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       // 参照の孤立を防ぐため、削除前に diaryEntries.planId を null に戻す
       // （日記の履歴は残す）。外部キー制約を見送る理由は deleteCandidate と同じ。
@@ -536,6 +556,7 @@ export const Actions = {
     request: z.object({ id: z.number().int(), done: z.boolean() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       await db.update(schema.prepItems).set({ done: args.done ? 1 : 0 }).where(eq(schema.prepItems.id, args.id));
       ctx.invalidateQueries();
@@ -548,6 +569,7 @@ export const Actions = {
     request: z.object({ planId: z.number().int(), label: z.string().trim().min(1).max(160) }),
     response: idOut,
     async handler(ctx, args) {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       const items = await db.select().from(schema.prepItems).where(eq(schema.prepItems.planId, args.planId));
       const [row] = await db.insert(schema.prepItems)
@@ -563,6 +585,7 @@ export const Actions = {
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       await db.delete(schema.prepItems).where(eq(schema.prepItems.id, args.id));
       ctx.invalidateQueries();
@@ -598,6 +621,7 @@ export const Actions = {
     }),
     response: idOut,
     async handler(ctx, args) {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       checkEndDate(args.date, args.endDate);
       checkOverseasBunta(args.transport, args.withBunta);
@@ -662,6 +686,7 @@ export const Actions = {
     }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       checkEndDate(args.date, args.endDate);
       checkOverseasBunta(args.transport, args.withBunta);
@@ -701,6 +726,7 @@ export const Actions = {
     request: z.object({ id: z.number().int() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      requireMuseWrite(ctx);
       const db = ctx.db<typeof schema>();
       // 削除前に写真キーを取得し、日記行の削除成功後に最大5枚の Blob を回収する。
       const [existing] = await db.select().from(schema.diaryEntries).where(eq(schema.diaryEntries.id, args.id));
