@@ -231,7 +231,8 @@ export function App() {
       ?? data?.plans.find((p) => p.status === "planned"),
     [data],
   );
-  const otherPlans = data?.plans.filter((p) => p.id !== nextPlan?.id) ?? [];
+  // これからの旅タブには未完了の予定だけを出す。完了した旅は旅日記タブで見る（tenの希望、2026-12-23）
+  const otherPlans = data?.plans.filter((p) => p.status === "planned" && p.id !== nextPlan?.id) ?? [];
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
