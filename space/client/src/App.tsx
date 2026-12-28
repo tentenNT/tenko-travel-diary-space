@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
+import { parsePublicData } from "./publicData";
 import tenkoImg from "./assets/tenko.png";
 import marketImg from "./assets/market.jpg";
 import andersenImg from "./assets/andersen.jpg";
@@ -29,15 +30,7 @@ async function fetchPublicData(): Promise<{ data: State; updatedAt: string } | n
     const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
     if (!res.ok) return null;
     const json: unknown = await res.json();
-    if (typeof json !== "object" || json === null) return null;
-    const { candidates, plans, entries, updatedAt } = json as Record<string, unknown>;
-    if (!Array.isArray(candidates) || !Array.isArray(plans) || !Array.isArray(entries)) {
-      return null;
-    }
-    return {
-      data: { candidates, plans, entries } as State,
-      updatedAt: typeof updatedAt === "string" ? updatedAt : "",
-    };
+    return parsePublicData<State>(json);
   } catch {
     return null;
   }
@@ -149,10 +142,15 @@ function Md({ text, className }: { text: string; className?: string }) {
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  // 公開用JSONは公開リンク版（公開コピー）でのみ使う。ローカルでは
+  // 正本であるローカルDB（api.getState）を表示する。判別はサーバーが
+  // viewer の種類から行い、isPublicCopy で伝える。
+  const isPublicCopy = state.data?.isPublicCopy === true;
   const publicData = useQuery({
     queryKey: ["public-data"],
     queryFn: fetchPublicData,
     retry: false,
+    enabled: isPublicCopy,
   });
 
   const [buntaOnly, setBuntaOnly] = useState(false);
@@ -160,8 +158,9 @@ export function App() {
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
 
-  // 公開用JSONが取れればそれを表示に使い、取れなければ内部データへ戻る。
-  const data = publicData.data?.data ?? state.data;
+  // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
+  // ローカルでは常に内部データ（正本）を表示する。
+  const data = isPublicCopy ? (publicData.data?.data ?? state.data) : state.data;
   const nextPlan = useMemo(
     () => data?.plans.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
       ?? data?.plans.find((p) => p.status === "planned"),
@@ -477,7 +476,7 @@ export function App() {
             )}
           </>
         )}
-        {publicData.data?.updatedAt && (
+        {isPublicCopy && publicData.data?.updatedAt && (
           <p className="mt-10 text-center text-xs text-[var(--dim)]">
             公開データ更新日: {publicData.data.updatedAt}
           </p>

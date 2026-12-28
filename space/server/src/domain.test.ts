@@ -4,6 +4,7 @@ import {
   dateStr,
   endDateStr,
   isMuseWriteViewer,
+  isPublicCopyViewer,
   isRealCalendarDate,
   photoKeysOf,
   SEED_FIRST_PLAN,
@@ -157,5 +158,17 @@ describe("isMuseWriteViewer（書き込みはてんこ経由だけ許可する�
 
   test("想定外のdelegate値は拒否する", () => {
     expect(isMuseWriteViewer({ source: "local", delegate: "page", isOwner: true })).toBe(false);
+  });
+});
+
+describe("isPublicCopyViewer（公開リンク版だけ公開用JSONを使う）", () => {
+  test("公開コピー（cloudflare）だけ true", () => {
+    expect(isPublicCopyViewer({ source: "cloudflare" })).toBe(true);
+  });
+  test("ローカル・接続相手・viewer無しは false（ローカルDBを表示）", () => {
+    expect(isPublicCopyViewer({ source: "local", isOwner: true })).toBe(false);
+    expect(isPublicCopyViewer({ source: "peer" })).toBe(false);
+    expect(isPublicCopyViewer(null)).toBe(false);
+    expect(isPublicCopyViewer(undefined)).toBe(false);
   });
 });
