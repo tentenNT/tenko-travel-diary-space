@@ -130,7 +130,7 @@ function checkOverseasBunta(transport: string, withBunta: boolean) {
 // 公開用JSONの配布先。公開リンク版（公開コピー）のサーバーが表示時に
 // 読みに行く。公開側画面からの外部取得は遮断される（2026-12-28 実測）。
 const PUBLIC_DATA_URL =
-  "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json";
+  "https://tenko-assets.tentenco64.workers.dev/public-data/diary.json";
 
 type PublicState = {
   candidates: z.infer<typeof candidateOut>[];
