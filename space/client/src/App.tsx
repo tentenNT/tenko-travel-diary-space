@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
@@ -11,6 +11,11 @@ import sanbanzeImg from "./assets/sanbanze.jpg";
 import hokekyojiImg from "./assets/hokekyoji.jpg";
 import flightSampleImg from "./assets/flight-sample.webp";
 import buntaImg from "./assets/bunta.jpg";
+import publicDataProbeAsset from "./public-data-probe.json" with { type: "file" };
+
+// TypeScriptはJSON importをオブジェクトとして扱うが、Bunのfileローダーは
+// 独立出力された静的ファイルのURL文字列を返す。
+const publicDataProbeUrl = publicDataProbeAsset as unknown as string;
 
 type State = ApiResponse<typeof api, "getState">;
 type Candidate = State["candidates"][number];
@@ -127,8 +132,72 @@ function Md({ text, className }: { text: string; className?: string }) {
 // サーバーアクション経由で行う。サーバー側でも、てんこ経由でない書き込みは
 // 拒否する（actions.ts の requireMuseWrite）。画面に残す操作は、タブ切り替え、
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
+type PublicDataProbe =
+  | { status: "pending"; requestedPath: string }
+  | { status: "ok"; requestedPath: string; httpStatus: number; contentType: string; marker: string }
+  | { status: "error"; requestedPath: string; detail: string };
+
+function publicDataProbeRequestedPath(): string {
+  const pathname = new URL(publicDataProbeUrl, window.location.href).pathname;
+  const segments = pathname.split("/").filter(Boolean);
+  const tail = segments.slice(-2).join("/");
+  return `/…/${tail}（segments=${segments.length}）`;
+}
+
+async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
+  const requestedPath = publicDataProbeRequestedPath();
+  try {
+    const response = await fetch(publicDataProbeUrl, {
+      headers: { Accept: "application/json" },
+    });
+    const contentType = response.headers.get("content-type") ?? "(なし)";
+    if (!response.ok) {
+      return {
+        status: "error",
+        requestedPath,
+        detail: `HTTP ${response.status} / ${contentType}`,
+      };
+    }
+    const json: unknown = await response.json();
+    const marker =
+      typeof json === "object" && json !== null && "marker" in json && typeof json.marker === "string"
+        ? json.marker
+        : "(markerなし)";
+    return {
+      status: "ok",
+      requestedPath,
+      httpStatus: response.status,
+      contentType,
+      marker,
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      requestedPath,
+      detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    };
+  }
+}
+
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const [publicDataProbe, setPublicDataProbe] = useState<PublicDataProbe>(() => ({
+    status: "pending",
+    requestedPath: publicDataProbeRequestedPath(),
+  }));
+
+  // 診断用：公開用JSONをTypeScriptへ埋め込まず、独立した静的ファイルとして
+  // 同梱し、同一オリジンfetchで取得できるかを確認する。表示データ自体は
+  // 従来どおりgetStateの結果を使い、この診断結果では切り替えない。
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPublicDataProbe().then((result) => {
+      if (!cancelled) setPublicDataProbe(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const isPublicCopy = state.data?.isPublicCopy === true;
 
   const [buntaOnly, setBuntaOnly] = useState(false);
@@ -463,6 +532,13 @@ export function App() {
                 : `データソース: 内部データ（viewer: ${state.data.viewerSource}）`}
           </p>
         )}
+        <p className="mt-2 text-center text-xs text-[var(--dim)]">
+          {publicDataProbe.status === "pending"
+            ? `診断：同一オリジンJSON取得を確認中（${publicDataProbe.requestedPath}）`
+            : publicDataProbe.status === "ok"
+              ? `診断：同一オリジンJSON取得 成功（${publicDataProbe.requestedPath} / HTTP ${publicDataProbe.httpStatus} / ${publicDataProbe.contentType} / ${publicDataProbe.marker}）`
+              : `診断：同一オリジンJSON取得 失敗（${publicDataProbe.requestedPath} / ${publicDataProbe.detail}）`}
+        </p>
       </main>
 
     </div>
