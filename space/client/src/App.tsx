@@ -166,6 +166,7 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">説法 {data?.entries.filter((e) => e.characterName).length ?? 0} 人</span>
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">使った費用 合計 {yenFmt(data?.entries.reduce((s, e) => s + e.totalCostYen, 0) ?? 0)}</span>
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">文太と一緒 {data?.entries.filter((e) => e.withBunta).length ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">余り予算 {yenFmt(data?.entries.reduce((s, e) => s + (e.budgetYen - e.totalCostYen), 0) ?? 0)}</span>
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">トラブル {data?.entries.filter((e) => e.trouble).length ?? 0} 回</span>
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">思いがけない出会い {data?.entries.filter((e) => e.unexpectedName || e.unexpectedNote).length ?? 0} 回</span>
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
@@ -219,7 +220,7 @@ export function App() {
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li><strong>飛行</strong>の性能は自転車程度：時速12〜18km、直線移動、燃料費なし、風雨で遅くなる、荷物はリュック1つ分。ただし何処でも使えて何処へでも行ける自転車、という扱い。便利でしょ？</li>
                 <li><strong>徒歩・自転車・飛行</strong>なら旅費は0円。低予算にするために頑張って歩くのも乙なものよ。<strong>車</strong>の回は燃料費（目安は1kmあたり約15円）と駐車場代を旅費に入れること。</li>
-                <li>予算の目安は3段よ。<strong>近場の日帰りは¥5,000目安</strong>、<strong>遠出の日帰りは¥10,000目安</strong>、<strong>海外（1〜2泊）は¥90,000目安</strong>で、行き先ごとに内訳を決めるの。帰ったら<strong>旅費・食事代・お土産代・宿泊費・その他</strong>の内訳、合計、予算との差を記録する。準備したものとは別勘定ね。</li>
+                <li>予算の目安は3段よ。<strong>近場の日帰りは¥5,000目安</strong>、<strong>遠出の日帰りは¥10,000目安</strong>、<strong>海外（1〜2泊）は¥90,000目安</strong>で、行き先ごとに内訳を決めるの。帰ったら<strong>旅費・食事代・お土産代・宿泊費・その他</strong>の内訳、合計、予算との差を記録する。準備したものとは別勘定ね。<strong>余った予算は計上して貯めておき、予算を超えた回に好きに使ってよい</strong>の。余り予算は画面上部に表示されるわ。</li>
               </ul>
               <h3 className="font-mincho mt-4 text-base font-bold text-[var(--peach)]">海外と説法</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
