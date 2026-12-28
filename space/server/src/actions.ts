@@ -341,7 +341,7 @@ export const Actions = {
       plans: z.array(planOut),
       entries: z.array(entryOut),
       // 公開リンク版（公開コピー）で開かれているか。クライアントは
-      // これが true のときだけ公開用JSONを読みに行く。ローカルでは
+      // これが true のときだけ埋め込み公開データを使う。ローカルでは
       // 正本であるローカルDBのデータを表示する。
       isPublicCopy: z.boolean(),
       viewerSource: z.string(),
@@ -356,7 +356,7 @@ export const Actions = {
         publicUpdatedAt: "",
         publicError: "",
       };
-      // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
+      // 公開リンク版では埋め込み公開データを優先し、検証に失敗したら内部データへ戻る。
       // ローカルでは正本であるローカルDBを表示する。
       if (isPublicCopy) {
         const pub = embeddedPublicState();
