@@ -133,11 +133,19 @@ function Md({ text, className }: { text: string; className?: string }) {
 // 拒否する（actions.ts の requireMuseWrite）。画面に残す操作は、タブ切り替え、
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 type PublicDataProbe =
-  | { status: "pending" }
-  | { status: "ok"; httpStatus: number; contentType: string; marker: string }
-  | { status: "error"; detail: string };
+  | { status: "pending"; requestedPath: string }
+  | { status: "ok"; requestedPath: string; httpStatus: number; contentType: string; marker: string }
+  | { status: "error"; requestedPath: string; detail: string };
+
+function publicDataProbeRequestedPath(): string {
+  const pathname = new URL(publicDataProbeUrl, window.location.href).pathname;
+  const segments = pathname.split("/").filter(Boolean);
+  const tail = segments.slice(-2).join("/");
+  return `/…/${tail}（segments=${segments.length}）`;
+}
 
 async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
+  const requestedPath = publicDataProbeRequestedPath();
   try {
     const response = await fetch(publicDataProbeUrl, {
       headers: { Accept: "application/json" },
@@ -146,6 +154,7 @@ async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
     if (!response.ok) {
       return {
         status: "error",
+        requestedPath,
         detail: `HTTP ${response.status} / ${contentType}`,
       };
     }
@@ -156,6 +165,7 @@ async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
         : "(markerなし)";
     return {
       status: "ok",
+      requestedPath,
       httpStatus: response.status,
       contentType,
       marker,
@@ -163,6 +173,7 @@ async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
   } catch (error) {
     return {
       status: "error",
+      requestedPath,
       detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
     };
   }
@@ -170,7 +181,10 @@ async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
 
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
-  const [publicDataProbe, setPublicDataProbe] = useState<PublicDataProbe>({ status: "pending" });
+  const [publicDataProbe, setPublicDataProbe] = useState<PublicDataProbe>(() => ({
+    status: "pending",
+    requestedPath: publicDataProbeRequestedPath(),
+  }));
 
   // 診断用：公開用JSONをTypeScriptへ埋め込まず、独立した静的ファイルとして
   // 同梱し、同一オリジンfetchで取得できるかを確認する。表示データ自体は
@@ -520,10 +534,10 @@ export function App() {
         )}
         <p className="mt-2 text-center text-xs text-[var(--dim)]">
           {publicDataProbe.status === "pending"
-            ? "診断：同一オリジンJSON取得を確認中"
+            ? `診断：同一オリジンJSON取得を確認中（${publicDataProbe.requestedPath}）`
             : publicDataProbe.status === "ok"
-              ? `診断：同一オリジンJSON取得 成功（HTTP ${publicDataProbe.httpStatus} / ${publicDataProbe.contentType} / ${publicDataProbe.marker}）`
-              : `診断：同一オリジンJSON取得 失敗（${publicDataProbe.detail}）`}
+              ? `診断：同一オリジンJSON取得 成功（${publicDataProbe.requestedPath} / HTTP ${publicDataProbe.httpStatus} / ${publicDataProbe.contentType} / ${publicDataProbe.marker}）`
+              : `診断：同一オリジンJSON取得 失敗（${publicDataProbe.requestedPath} / ${publicDataProbe.detail}）`}
         </p>
       </main>
 
