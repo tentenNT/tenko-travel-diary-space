@@ -53,10 +53,10 @@
 - 正本はローカルのDBである。`public-data/diary.json` は配布用コピーであり、正本ではない。
 - `public-data/diary.json` の形は `{version, updatedAt, candidates, plans, entries}` で、各要素は `getState` の応答と同じ形にする。日記の `photoUrls` は絶対URLにする。
 - 写真は外部ストレージ（Cloudflare R2、非公開バケット）に横800px・品質70程度へ圧縮してASCII名で置き、読み取り専用Worker経由で配信する。`photoUrls` は `https://tenko-assets.tentenco64.workers.dev/photos/<ファイル名>` 形式にする。リポジトリへ写真バイナリは置かない。
-- データソースは実行環境で分ける。ローカル（および接続相手経由）では正本であるローカルDBのデータを表示し、公開リンク版（公開コピー）でのみ公開用JSONを使う。判別はサーバーが viewer の種類（公開コピーは `source: "cloudflare"`）から行い、`getState` の `isPublicCopy` でクライアントへ伝える。
-- クライアントは公開リンク版の表示時に `https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json` を `cache: "no-store"` で取得し、`version` が対応バージョンであること、各配列の要素がオブジェクトであること、表示に必要な必須フィールドの型、`photoUrls` が文字列配列であることを確かめてから表示に使う。外部データを使った場合はフッター付近に「公開データ更新日」を小さく表示する。
-- 取得失敗・不正な形の場合は、従来どおり内部データ（`api.getState`）へフォールバックする。サーバー側と認可ガードは変えず、画面の読み取り専用設計も維持する。
-- 公開用JSONの更新は、コード変更と同じくPull Request経由で行い、所有者のレビュー・マージ後に `main` へ反映する。写真は所有者側エージェントが外部ストレージへアップロードし、JSON側のURL追加と合わせて公開する。公開リンク側は、コードの更新同期後に新しいクライアントで公開用JSONを読みに行くため、リンク自体を作り直さなくても日記データを更新できる。
+- データソースは実行環境で分ける。ローカル（および接続相手経由）では正本であるローカルDBのデータを表示し、公開リンク版（公開コピー）でのみ公開用JSONを使う。判別はサーバーが viewer の種類（公開コピーは `source: "cloudflare"`）から行う。
+- 取得は公開側のサーバーが行う。公開側画面（クライアント）からの外部取得は遮断されるためである（2026-12-28 実測：viewer は `cloudflare` で判別は正しいが、クライアントの fetch が `Failed to fetch` で失敗した）。サーバーは公開リンク版の `getState` で `https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json` を `cache: "no-store"` で取得し、`version` が対応バージョンであること、各配列の要素がオブジェクトであること、表示に必要な必須フィールドの型、`photoUrls` が文字列配列であることを確かめてから返す。外部データを使った場合はフッター付近に「公開データ更新日」を小さく表示する。
+- 取得失敗・不正な形の場合は、従来どおり内部データへフォールバックし、画面下部に失敗理由と viewer 種別を小さく表示する。認可ガードは変えず、画面の読み取り専用設計も維持する。
+- 公開用JSONの更新は、コード変更と同じくPull Request経由で行い、所有者のレビュー・マージ後に `main` へ反映する。写真は所有者側エージェントが外部ストレージへアップロードし、JSON側のURL追加と合わせて公開する。公開リンク側は、コードの更新同期後に新しいサーバーで公開用JSONを読みに行くため、リンク自体を作り直さなくても日記データを更新できる。
 
 ## 受け入れ条件
 

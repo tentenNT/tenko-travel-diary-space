@@ -1,5 +1,6 @@
-// 公開用JSONの実行時検証。形が不正なら null を返し、呼び出し側は
-// 内部データ（api.getState）へフォールバックする。
+// 公開用JSONの実行時検証（サーバー側）。形が不正なら null を返し、
+// 呼び出し側は内部データへフォールバックする。公開側画面からの外部取得は
+// 遮断されるため（2026-12-28 実測 Failed to fetch）、取得はサーバーが行う。
 // 検証項目は getState の応答スキーマ（server/src/actions.ts の
 // candidateOut / planOut / entryOut）と対応させる。
 
