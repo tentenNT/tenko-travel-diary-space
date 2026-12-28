@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
@@ -135,6 +135,36 @@ export function App() {
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
+  // 診断（2026-12-29）：公開側画面から自前Workerへ fetch できるかを実測する。
+  // 結果はフッターに表示するだけで、データ表示には使わない。
+  const [workerFetchDiag, setWorkerFetchDiag] = useState<string>("");
+  useEffect(() => {
+    if (!isPublicCopy) return;
+    let cancelled = false;
+    fetch("https://tenko-assets.tentenco64.workers.dev/public-data/diary.json")
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setWorkerFetchDiag(`診断: Worker取得 HTTP ${res.status}`);
+          return;
+        }
+        const json: unknown = await res.json();
+        const updatedAt =
+          typeof json === "object" && json !== null && "updatedAt" in json
+            ? String((json as { updatedAt: unknown }).updatedAt)
+            : "?";
+        if (!cancelled) setWorkerFetchDiag(`診断: Worker取得 成功（更新日 ${updatedAt}）`);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          setWorkerFetchDiag(
+            `診断: Worker取得 失敗（${e instanceof Error ? e.message : "不明"}）`,
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPublicCopy]);
 
   // データソースの分離はサーバー側（getState）で行う。公開リンク版では
   // 公開用JSON、ローカルでは正本のローカルDBが返る。
@@ -461,6 +491,7 @@ export function App() {
               : isPublicCopy && state.data.publicError
                 ? `公開データを取得できませんでした（${state.data.publicError}）。内部データを表示しています（viewer: ${state.data.viewerSource}）`
                 : `データソース: 内部データ（viewer: ${state.data.viewerSource}）`}
+            {workerFetchDiag && <><br />{workerFetchDiag}</>}
           </p>
         )}
       </main>
