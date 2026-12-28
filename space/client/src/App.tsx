@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
-import { parsePublicData } from "./publicData";
 import tenkoImg from "./assets/tenko.png";
 import marketImg from "./assets/market.jpg";
 import andersenImg from "./assets/andersen.jpg";
@@ -18,29 +17,11 @@ type Candidate = State["candidates"][number];
 type Plan = State["plans"][number];
 
 // 公開リンク版は公開時点のデータのコピーを保持し、コードを同期しても
-// データは同期されない。そのため公開用データをリポジトリに置き、表示時に
-// 読みに行く。取得できない場合や形が不正な場合は、従来どおり内部データ
-// （api.getState）を表示する。正本はあくまでローカルのDBで、公開用JSONは
-// 配布用コピーである（SPEC.md「公開データ方式」参照）。
-const PUBLIC_DATA_URL =
-  "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json";
-
-type PublicDataResult =
-  | { ok: true; data: State; updatedAt: string }
-  | { ok: false; reason: string };
-
-async function fetchPublicData(): Promise<PublicDataResult> {
-  try {
-    const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
-    const json: unknown = await res.json();
-    const parsed = parsePublicData<State>(json);
-    if (!parsed) return { ok: false, reason: "公開JSONの形が不正" };
-    return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
-  } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : "取得失敗" };
-  }
-}
+// データは同期されない。そのため公開用データをリポジトリに置き、公開側の
+// サーバーが表示時に読みに行く（画面からの外部取得は遮断されるため。
+// 2026-12-28 実測）。取得できない場合は内部データへフォールバックする。
+// 正本はあくまでローカルのDBで、公開用JSONは配布用コピーである
+// （SPEC.md「公開データ方式」参照）。
 
 const IMAGES: Record<string, string> = {
   market: marketImg, andersen: andersenImg, daijingu: daijinguImg,
@@ -148,25 +129,16 @@ function Md({ text, className }: { text: string; className?: string }) {
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
-  // 公開用JSONは公開リンク版（公開コピー）でのみ使う。ローカルでは
-  // 正本であるローカルDB（api.getState）を表示する。判別はサーバーが
-  // viewer の種類から行い、isPublicCopy で伝える。
   const isPublicCopy = state.data?.isPublicCopy === true;
-  const publicData = useQuery({
-    queryKey: ["public-data"],
-    queryFn: fetchPublicData,
-    retry: false,
-    enabled: isPublicCopy,
-  });
 
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
 
-  // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
-  // ローカルでは常に内部データ（正本）を表示する。
-  const data = isPublicCopy && publicData.data?.ok ? publicData.data.data : state.data;
+  // データソースの分離はサーバー側（getState）で行う。公開リンク版では
+  // 公開用JSON、ローカルでは正本のローカルDBが返る。
+  const data = state.data;
   const nextPlan = useMemo(
     () => data?.plans.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
       ?? data?.plans.find((p) => p.status === "planned"),
@@ -200,11 +172,11 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
         </p>
 
-        {!data && (state.isPending || (isPublicCopy && publicData.isPending)) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
-        {!data && state.error && !(isPublicCopy && publicData.isPending) && (
+        {!data && state.isPending && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
+        {!data && state.error && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
-            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); if (isPublicCopy) void publicData.refetch(); }}>もう一度開く</button>
+            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); }}>もう一度開く</button>
           </div>
         )}
 
@@ -484,10 +456,10 @@ export function App() {
         )}
         {state.data && (
           <p className="mt-10 text-center text-xs text-[var(--dim)]">
-            {isPublicCopy && publicData.data?.ok
-              ? `公開データ更新日: ${publicData.data.updatedAt}`
-              : isPublicCopy && publicData.data && !publicData.data.ok
-                ? `公開データを取得できませんでした（${publicData.data.reason}）。内部データを表示しています（viewer: ${state.data.viewerSource}）`
+            {isPublicCopy && state.data.publicUpdatedAt
+              ? `公開データ更新日: ${state.data.publicUpdatedAt}`
+              : isPublicCopy && state.data.publicError
+                ? `公開データを取得できませんでした（${state.data.publicError}）。内部データを表示しています（viewer: ${state.data.viewerSource}）`
                 : `データソース: 内部データ（viewer: ${state.data.viewerSource}）`}
           </p>
         )}

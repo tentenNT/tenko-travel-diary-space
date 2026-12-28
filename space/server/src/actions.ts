@@ -14,6 +14,7 @@ import {
   uploadedPhotoKeys,
   type PhotoKeys,
 } from "./domain";
+import { parsePublicData } from "./publicData";
 
 const candidateOut = z.object({
   id: z.number(), name: z.string(), area: z.string(), address: z.string(),
@@ -124,6 +125,33 @@ function requireMuseWrite(ctx: Ctx) {
 
 function checkOverseasBunta(transport: string, withBunta: boolean) {
   if (transport === "飛行機" && withBunta) throw new Error("海外回は文太は留守番です。withBunta=false にしてください");
+}
+
+// 公開用JSONの配布先。公開リンク版（公開コピー）のサーバーが表示時に
+// 読みに行く。公開側画面からの外部取得は遮断される（2026-12-28 実測）。
+const PUBLIC_DATA_URL =
+  "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json";
+
+type PublicState = {
+  candidates: z.infer<typeof candidateOut>[];
+  plans: z.infer<typeof planOut>[];
+  entries: z.infer<typeof entryOut>[];
+};
+
+async function fetchPublicState(): Promise<
+  | { ok: true; data: PublicState; updatedAt: string }
+  | { ok: false; reason: string }
+> {
+  try {
+    const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    const json: unknown = await res.json();
+    const parsed = parsePublicData<PublicState>(json);
+    if (!parsed) return { ok: false, reason: "公開JSONの形が不正" };
+    return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : "取得失敗" };
+  }
 }
 
 async function loadState(ctx: Ctx) {
@@ -324,8 +352,38 @@ export const Actions = {
       // 正本であるローカルDBのデータを表示する。
       isPublicCopy: z.boolean(),
       viewerSource: z.string(),
+      publicUpdatedAt: z.string(),
+      publicError: z.string(),
     }),
-    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean; viewerSource: string }> {
+    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean; viewerSource: string; publicUpdatedAt: string; publicError: string }> {
+      const isPublicCopy = isPublicCopyViewer(ctx.viewer);
+      const base = {
+        isPublicCopy,
+        viewerSource: viewerSource(ctx.viewer),
+        publicUpdatedAt: "",
+        publicError: "",
+      };
+      // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
+      // ローカルでは正本であるローカルDBを表示する。
+      if (isPublicCopy) {
+        const pub = await fetchPublicState();
+        if (pub.ok) {
+          return { ...pub.data, ...base, publicUpdatedAt: pub.updatedAt };
+        }
+        const s = await loadState(ctx);
+        return {
+          candidates: s.candidates.map((c) => ({
+            id: c.id, name: c.name, area: c.area, address: c.address, summary: c.summary,
+            food: c.food, characterName: c.characterName, sermonTheme: c.sermonTheme,
+            sourceUrl: c.sourceUrl, imageKey: c.imageKey,
+            petFriendly: c.petFriendly === 1, petNote: c.petNote, status: c.status,
+          })),
+          plans: s.plans,
+          entries: s.entries,
+          ...base,
+          publicError: pub.reason,
+        };
+      }
       const s = await loadState(ctx);
       return {
         candidates: s.candidates.map((c) => ({
@@ -336,8 +394,7 @@ export const Actions = {
         })),
         plans: s.plans,
         entries: s.entries,
-        isPublicCopy: isPublicCopyViewer(ctx.viewer),
-        viewerSource: viewerSource(ctx.viewer),
+        ...base,
       };
     },
   }),
