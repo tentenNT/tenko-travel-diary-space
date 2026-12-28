@@ -14,8 +14,6 @@ import {
   uploadedPhotoKeys,
   type PhotoKeys,
 } from "./domain";
-import { parsePublicData } from "./publicData";
-import { PUBLIC_DATA } from "./publicData.generated";
 
 const candidateOut = z.object({
   id: z.number(), name: z.string(), area: z.string(), address: z.string(),
@@ -113,7 +111,7 @@ async function storePhotos(
   }
   return { photoBlobKey: keys[0] ?? null, photo2BlobKey: keys[1] ?? null, photo3BlobKey: keys[2] ?? null, photo4BlobKey: keys[3] ?? null, photo5BlobKey: keys[4] ?? null };
 }
-// 書き込みアクションの入口ガード（tenの決定、2026-12-23）。画面は完全
+// 書き込みアクションの入口ガード（所有者の決定、2026-12-23）。画面は完全
 // 読み取り専用で、追加・変更・削除はてんこ（所有者のMuse）がチャットや
 // 定期仕事から実行した場合だけ許可する。ページからの直接API呼び出し
 // （所有者本人を含む）、共有リンク、接続相手からの書き込みはここで拒否する。
@@ -128,25 +126,9 @@ function checkOverseasBunta(transport: string, withBunta: boolean) {
   if (transport === "飛行機" && withBunta) throw new Error("海外回は文太は留守番です。withBunta=false にしてください");
 }
 
-// 公開用データはコードへ埋め込む。公開側画面からの外部取得も、公開側
-// サーバーからの外部取得も遮断されるためである（2026-12-28〜29 実測：
-// 画面は Failed to fetch、サーバーは raw配信・自前Workerとも HTTP 403）。
-// コードの更新同期だけが公開側へ届く経路なので、配布用コピーを生成
-// ファイル（publicData.generated.ts）として同梱する。
-type PublicState = {
-  candidates: z.infer<typeof candidateOut>[];
-  plans: z.infer<typeof planOut>[];
-  entries: z.infer<typeof entryOut>[];
-};
-
-function embeddedPublicState():
-  | { ok: true; data: PublicState; updatedAt: string }
-  | { ok: false; reason: string } {
-  const parsed = parsePublicData<PublicState>(PUBLIC_DATA);
-  if (!parsed) return { ok: false, reason: "埋め込み公開データの形が不正" };
-  return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
-}
-
+// 公開リンク版の表示データは、クライアントが同一オリジンの分割JSONから
+// 取得する。サーバーは内部DBデータとviewer種別だけを返し、公開用データの
+// 埋め込みや外部取得は行わない。index取得失敗時のフォールバックにも使う。
 async function loadState(ctx: Ctx) {
   const db = ctx.db<typeof schema>();
   const [cands, planRows, prepRows, entryRows] = await Promise.all([
@@ -333,6 +315,21 @@ const DEFAULT_PREP = [
 ];
 
 export const Actions = {
+  getViewer: defineAction({
+    description: "現在の閲覧環境だけを軽量に取得します。候補・予定・日記データは含みません。",
+    request: z.object({}),
+    response: z.object({
+      isPublicCopy: z.boolean(),
+      viewerSource: z.string(),
+    }),
+    async handler(ctx): Promise<{ isPublicCopy: boolean; viewerSource: string }> {
+      return {
+        isPublicCopy: isPublicCopyViewer(ctx.viewer),
+        viewerSource: viewerSource(ctx.viewer),
+      };
+    },
+  }),
+
   getState: defineAction({
     description: "旅の候補・予定・準備・日記をまとめて取得します。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりです。",
     request: z.object({}),
@@ -340,43 +337,13 @@ export const Actions = {
       candidates: z.array(candidateOut),
       plans: z.array(planOut),
       entries: z.array(entryOut),
-      // 公開リンク版（公開コピー）で開かれているか。クライアントは
-      // これが true のときだけ埋め込み公開データを使う。ローカルでは
-      // 正本であるローカルDBのデータを表示する。
+      // 公開リンク版（公開コピー）で開かれているか。通常の初期判定は
+      // 軽量な getViewer で行い、この全データ取得はローカル／接続相手と
+      // 公開用 index.json 取得失敗時のフォールバックだけで使う。
       isPublicCopy: z.boolean(),
       viewerSource: z.string(),
-      publicUpdatedAt: z.string(),
-      publicError: z.string(),
     }),
-    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean; viewerSource: string; publicUpdatedAt: string; publicError: string }> {
-      const isPublicCopy = isPublicCopyViewer(ctx.viewer);
-      const base = {
-        isPublicCopy,
-        viewerSource: viewerSource(ctx.viewer),
-        publicUpdatedAt: "",
-        publicError: "",
-      };
-      // 公開リンク版では埋め込み公開データを優先し、検証に失敗したら内部データへ戻る。
-      // ローカルでは正本であるローカルDBを表示する。
-      if (isPublicCopy) {
-        const pub = embeddedPublicState();
-        if (pub.ok) {
-          return { ...pub.data, ...base, publicUpdatedAt: pub.updatedAt };
-        }
-        const s = await loadState(ctx);
-        return {
-          candidates: s.candidates.map((c) => ({
-            id: c.id, name: c.name, area: c.area, address: c.address, summary: c.summary,
-            food: c.food, characterName: c.characterName, sermonTheme: c.sermonTheme,
-            sourceUrl: c.sourceUrl, imageKey: c.imageKey,
-            petFriendly: c.petFriendly === 1, petNote: c.petNote, status: c.status,
-          })),
-          plans: s.plans,
-          entries: s.entries,
-          ...base,
-          publicError: pub.reason,
-        };
-      }
+    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean; viewerSource: string }> {
       const s = await loadState(ctx);
       return {
         candidates: s.candidates.map((c) => ({
@@ -387,7 +354,8 @@ export const Actions = {
         })),
         plans: s.plans,
         entries: s.entries,
-        ...base,
+        isPublicCopy: isPublicCopyViewer(ctx.viewer),
+        viewerSource: viewerSource(ctx.viewer),
       };
     },
   }),
@@ -516,7 +484,7 @@ export const Actions = {
   }),
 
   createPlan: defineAction({
-    description: "旅の予定を作成し、標準の準備リストを付けます。出かける日付は気ままで、月4回は目安に過ぎず決まった曜日はありません。ただし出かける前日には必ず ten に声をかけ、天候を考えます。晴れや曇りは飛行・自転車・徒歩、小雨程度なら延期するか思いきって車で屋内寄りの行き先へ、本降り・強風・雪は見送ります。budgetYen はその旅の予算（円、0=未設定）。予算の目安は3段：近場の日帰りは¥5,000目安、遠出の日帰りは¥10,000目安、海外（1〜2泊）は¥90,000目安で行き先ごとに内訳を決める。移動手段は自転車・徒歩・バイク・車・電車＋徒歩・飛行・飛行機（飛行は自転車程度：時速12〜18km、直線移動、燃料費なし、風雨で遅くなる、荷物はリュック1つ分。ただし何処でも使えて何処へでも行ける）。3ヶ月に1回程度は飛行機に乗って海外へ行ってもよく、その際は日帰りでなくてよい（endDate に終了日を入れ、宿泊費込みの内訳を notes に書く）。海外回は文太は留守番（withBunta=false）で、パスポート・予約・文太の世話などの準備項目が自動で付きます。車の回は燃料費（目安は1kmあたり約15円）と駐車場代を予算に入れます。withBunta=true は文太（黒いチャウチャウ）同伴回で、毎回ではなく数回に一度くらい、天気の良い回だけ（小雨の車回には連れて行かない）。その回はペット同伴可の店・場所を選び、文太用の準備項目（リード・水・うんち袋・同伴条件の確認など）が自動で付きます。文太回は徒歩中心で無理のない距離に。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりで、候補の characterName と notes の主題もそれに合わせます。",
+    description: "旅の予定を作成し、標準の準備リストを付けます。出かける日付は気ままで、月4回は目安に過ぎず決まった曜日はありません。ただし出かける前日には必ず 所有者に声をかけ、天候を考えます。晴れや曇りは飛行・自転車・徒歩、小雨程度なら延期するか思いきって車で屋内寄りの行き先へ、本降り・強風・雪は見送ります。budgetYen はその旅の予算（円、0=未設定）。予算の目安は3段：近場の日帰りは¥5,000目安、遠出の日帰りは¥10,000目安、海外（1〜2泊）は¥90,000目安で行き先ごとに内訳を決める。移動手段は自転車・徒歩・バイク・車・電車＋徒歩・飛行・飛行機（飛行は自転車程度：時速12〜18km、直線移動、燃料費なし、風雨で遅くなる、荷物はリュック1つ分。ただし何処でも使えて何処へでも行ける）。3ヶ月に1回程度は飛行機に乗って海外へ行ってもよく、その際は日帰りでなくてよい（endDate に終了日を入れ、宿泊費込みの内訳を notes に書く）。海外回は文太は留守番（withBunta=false）で、パスポート・予約・文太の世話などの準備項目が自動で付きます。車の回は燃料費（目安は1kmあたり約15円）と駐車場代を予算に入れます。withBunta=true は文太（黒いチャウチャウ）同伴回で、毎回ではなく数回に一度くらい、天気の良い回だけ（小雨の車回には連れて行かない）。その回はペット同伴可の店・場所を選び、文太用の準備項目（リード・水・うんち袋・同伴条件の確認など）が自動で付きます。文太回は徒歩中心で無理のない距離に。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりで、候補の characterName と notes の主題もそれに合わせます。",
     request: z.object({
       candidateId: z.number().int().nullable().default(null),
       title: z.string().trim().min(1).max(160),
@@ -551,7 +519,7 @@ export const Actions = {
   }),
 
   updatePlan: defineAction({
-    description: "旅の予定（日付・終了日・移動手段・メモ・予算・文太同伴・状態）を更新します。日付は気ままで決まった曜日はなく、天候次第で延期したり小雨なら車に変えたりできます。変更・延期したら出かける前日（延期の判断をした夜）に必ず ten に声をかけます。budgetYen は円（0=未設定）。予算の目安は3段：近場の日帰りは¥5,000目安、遠出の日帰りは¥10,000目安、海外（1〜2泊）は¥90,000目安で行き先ごとに内訳を決める。3ヶ月に1回程度の海外回は飛行機で日帰りでなくてよく、endDate に終了日を入れます。海外回は文太は留守番です。withBunta=true にすると文太用の準備項目が足されます（文太は天気の良い回だけ）。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりです。",
+    description: "旅の予定（日付・終了日・移動手段・メモ・予算・文太同伴・状態）を更新します。日付は気ままで決まった曜日はなく、天候次第で延期したり小雨なら車に変えたりできます。変更・延期したら出かける前日（延期の判断をした夜）に必ず 所有者に声をかけます。budgetYen は円（0=未設定）。予算の目安は3段：近場の日帰りは¥5,000目安、遠出の日帰りは¥10,000目安、海外（1〜2泊）は¥90,000目安で行き先ごとに内訳を決める。3ヶ月に1回程度の海外回は飛行機で日帰りでなくてよく、endDate に終了日を入れます。海外回は文太は留守番です。withBunta=true にすると文太用の準備項目が足されます（文太は天気の良い回だけ）。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりです。",
     request: z.object({
       id: z.number().int(),
       title: z.string().trim().min(1).max(160),

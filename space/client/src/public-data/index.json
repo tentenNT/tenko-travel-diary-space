@@ -1,0 +1,76 @@
+{
+  "entries": [
+    {
+      "characterName": "村紗水蜜",
+      "date": "2026-12-28",
+      "endDate": "",
+      "file": "entries/2026-12-28-entry-2.json",
+      "food": "芝生ピクニックのおにぎりとお茶 620円（ふなばしカレーは次回へ）",
+      "hasTrouble": true,
+      "hasUnexpected": true,
+      "id": 2,
+      "photoUrl": "https://tenko-assets.tentenco64.workers.dev/photos/2026-12-28-1.webp",
+      "place": "ふなばし三番瀬海浜公園",
+      "rating": 5,
+      "title": "第2回・文太デビュー：三番瀬で海辺の散歩、村紗水蜜に説法",
+      "transport": "飛行スリング＋徒歩",
+      "withBunta": true
+    },
+    {
+      "characterName": "博麗霊夢",
+      "date": "2026-12-22",
+      "endDate": "",
+      "file": "entries/2026-12-22-entry-1.json",
+      "food": "田久保食堂のこぼれ海鮮丼 2,750円",
+      "hasTrouble": true,
+      "hasUnexpected": true,
+      "id": 1,
+      "photoUrl": "https://tenko-assets.tentenco64.workers.dev/photos/2026-12-22-1.webp",
+      "place": "船橋市地方卸売市場（船橋市場）＋船橋大神宮（意富比神社）",
+      "rating": 5,
+      "title": "第1回：霧の冬至、船橋市場と大神宮",
+      "transport": "飛行＋徒歩",
+      "withBunta": false
+    }
+  ],
+  "files": {
+    "candidates.json": {
+      "bytes": 10916,
+      "count": 11,
+      "sha256": "6efdceca11609901a94d76fd220aba31a03477fc6f67e1ad4a740e4deaf33003"
+    },
+    "entries/2026-12-22-entry-1.json": {
+      "bytes": 6995,
+      "count": 1,
+      "sha256": "81715d897bd815e57ebfbfc2bfd2c3098cd582e107449001567c1adfa2a79ff1"
+    },
+    "entries/2026-12-28-entry-2.json": {
+      "bytes": 7168,
+      "count": 1,
+      "sha256": "7623fbaf0c3321bbfd1f02564d423584b2dddcf4031ca8b85d9384c6e3330a0d"
+    },
+    "plans.json": {
+      "bytes": 7623,
+      "count": 2,
+      "sha256": "941dba55c57c5c7784f65fa2b3b93465bb4bbd5d0b02fe643d5798c006447d71"
+    }
+  },
+  "generatedAt": "2026-12-28",
+  "plannedPlans": [],
+  "schemaVersion": 1,
+  "snapshotId": "6e7d515d5491d35e57adac8fe271bd8fb77a5ce163826de9f73fcda8a9892b5c",
+  "summary": {
+    "candidateCount": 11,
+    "entryCount": 2,
+    "overseasCount": 0,
+    "planCount": 2,
+    "plannedPlanCount": 0,
+    "remainingBudgetYen": 3636,
+    "sermonCount": 2,
+    "totalCostYen": 4864,
+    "troubleCount": 2,
+    "unexpectedCount": 2,
+    "withBuntaCount": 1
+  },
+  "updatedAt": "2026-12-28"
+}
