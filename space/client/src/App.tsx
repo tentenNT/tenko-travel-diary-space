@@ -198,7 +198,7 @@ export function App() {
         {!data && state.error && !(isPublicCopy && publicData.isPending) && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
-            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); void publicData.refetch(); }}>もう一度開く</button>
+            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); if (isPublicCopy) void publicData.refetch(); }}>もう一度開く</button>
           </div>
         )}
 
