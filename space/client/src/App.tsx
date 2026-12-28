@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
-import { api, type ApiResponse } from "./api";
+import { api } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
 import tenkoImg from "./assets/tenko.png";
 import marketImg from "./assets/market.jpg";
@@ -11,22 +11,23 @@ import sanbanzeImg from "./assets/sanbanze.jpg";
 import hokekyojiImg from "./assets/hokekyoji.jpg";
 import flightSampleImg from "./assets/flight-sample.webp";
 import buntaImg from "./assets/bunta.jpg";
-import publicDataProbeAsset from "./public-data-probe.json" with { type: "file" };
+import {
+  entryToSummary,
+  fetchPublicCandidates,
+  fetchPublicEntry,
+  fetchPublicIndex,
+  fetchPublicPlans,
+  summarizeState,
+  type Candidate,
+  type Plan,
+} from "./publicData";
 
-// TypeScriptはJSON importをオブジェクトとして扱うが、Bunのfileローダーは
-// 独立出力された静的ファイルのURL文字列を返す。
-const publicDataProbeUrl = publicDataProbeAsset as unknown as string;
-
-type State = ApiResponse<typeof api, "getState">;
-type Candidate = State["candidates"][number];
-type Plan = State["plans"][number];
 
 // 公開リンク版は公開時点のデータのコピーを保持し、コードを同期しても
-// データは同期されない。そのため公開用データをリポジトリに置き、公開側の
-// サーバーが表示時に読みに行く（画面からの外部取得は遮断されるため。
-// 2026-12-28 実測）。取得できない場合は内部データへフォールバックする。
-// 正本はあくまでローカルのDBで、公開用JSONは配布用コピーである
-// （SPEC.md「公開データ方式」参照）。
+// データは同期されない。外部取得は公開側で遮断されるが、同一オリジンの
+// 静的JSON資産へのfetchは成立するため、公開用データを用途別＋日付別JSON
+// として同梱する。正本はあくまでローカルのDBで、公開用JSONは同一DB
+// スナップショットから生成した配布用コピーである（SPEC.md参照）。
 
 const IMAGES: Record<string, string> = {
   market: marketImg, andersen: andersenImg, daijingu: daijinguImg,
@@ -78,7 +79,7 @@ function dateRangeLabel(date: string, endDate: string): string {
 const btnPrimary = "rounded-full bg-[var(--accent)] px-5 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-50 min-h-11";
 const btnGhost = "rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] disabled:opacity-50 min-h-10";
 
-// Markdown サブセットの描画（tenの決定、2026-12-23）。HTML は解釈せず、
+// Markdown サブセットの描画（所有者の決定、2026-12-23）。HTML は解釈せず、
 // すべて React のテキストノードとして描く。記法のない文章は段落としてそのまま出る。
 function MdInlineView({ nodes }: { nodes: MdInline[] }) {
   return (
@@ -127,93 +128,76 @@ function Md({ text, className }: { text: string; className?: string }) {
   );
 }
 
-// 画面は完全読み取り専用（tenの決定、2026-12-23）。候補・予定・日記・
+// 画面は完全読み取り専用（所有者の決定、2026-12-23）。候補・予定・日記・
 // 準備チェックの投入と変更は、てんことの直接のやり取りで決め、てんこが
 // サーバーアクション経由で行う。サーバー側でも、てんこ経由でない書き込みは
 // 拒否する（actions.ts の requireMuseWrite）。画面に残す操作は、タブ切り替え、
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
-type PublicDataProbe =
-  | { status: "pending"; requestedPath: string }
-  | { status: "ok"; requestedPath: string; httpStatus: number; contentType: string; marker: string }
-  | { status: "error"; requestedPath: string; detail: string };
-
-function publicDataProbeRequestedPath(): string {
-  const pathname = new URL(publicDataProbeUrl, window.location.href).pathname;
-  const segments = pathname.split("/").filter(Boolean);
-  const tail = segments.slice(-2).join("/");
-  return `/…/${tail}（segments=${segments.length}）`;
-}
-
-async function fetchPublicDataProbe(): Promise<PublicDataProbe> {
-  const requestedPath = publicDataProbeRequestedPath();
-  try {
-    const response = await fetch(publicDataProbeUrl, {
-      headers: { Accept: "application/json" },
-    });
-    const contentType = response.headers.get("content-type") ?? "(なし)";
-    if (!response.ok) {
-      return {
-        status: "error",
-        requestedPath,
-        detail: `HTTP ${response.status} / ${contentType}`,
-      };
-    }
-    const json: unknown = await response.json();
-    const marker =
-      typeof json === "object" && json !== null && "marker" in json && typeof json.marker === "string"
-        ? json.marker
-        : "(markerなし)";
-    return {
-      status: "ok",
-      requestedPath,
-      httpStatus: response.status,
-      contentType,
-      marker,
-    };
-  } catch (error) {
-    return {
-      status: "error",
-      requestedPath,
-      detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-    };
-  }
-}
-
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
-  const [publicDataProbe, setPublicDataProbe] = useState<PublicDataProbe>(() => ({
-    status: "pending",
-    requestedPath: publicDataProbeRequestedPath(),
-  }));
-
-  // 診断用：公開用JSONをTypeScriptへ埋め込まず、独立した静的ファイルとして
-  // 同梱し、同一オリジンfetchで取得できるかを確認する。表示データ自体は
-  // 従来どおりgetStateの結果を使い、この診断結果では切り替えない。
-  useEffect(() => {
-    let cancelled = false;
-    void fetchPublicDataProbe().then((result) => {
-      if (!cancelled) setPublicDataProbe(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  const isPublicCopy = state.data?.isPublicCopy === true;
-
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
-  // データソースの分離はサーバー側（getState）で行う。公開リンク版では
-  // 公開用JSON、ローカルでは正本のローカルDBが返る。
-  const data = state.data;
+
+  const isPublicCopy = state.data?.isPublicCopy === true;
+  const publicIndex = useQuery({
+    queryKey: ["public-data", "index"],
+    queryFn: fetchPublicIndex,
+    enabled: isPublicCopy,
+    retry: false,
+  });
+  const usePublicData = isPublicCopy && publicIndex.isSuccess;
+  const publicCandidates = useQuery({
+    queryKey: ["public-data", "candidates", publicIndex.data?.snapshotId],
+    queryFn: () => fetchPublicCandidates(publicIndex.data!),
+    enabled: usePublicData && (tab === "candidates" || tab === "upcoming"),
+    retry: false,
+  });
+  const publicPlans = useQuery({
+    queryKey: ["public-data", "plans", publicIndex.data?.snapshotId],
+    queryFn: () => fetchPublicPlans(publicIndex.data!),
+    enabled: usePublicData && tab === "upcoming",
+    retry: false,
+  });
+  const expandedSummary = usePublicData
+    ? publicIndex.data.entries.find((entry) => entry.id === expandedEntryId)
+    : undefined;
+  const publicEntry = useQuery({
+    queryKey: ["public-data", "entry", publicIndex.data?.snapshotId, expandedSummary?.file],
+    queryFn: () => fetchPublicEntry(publicIndex.data!, expandedSummary!),
+    enabled: usePublicData && expandedSummary !== undefined,
+    retry: false,
+  });
+
+  // ローカル／接続相手では正本DBの全データを使う。公開コピーでは
+  // index.json の集計と日記要約を先に表示し、候補・予定・日記詳細は
+  // 必要になった時点で遅延取得する。index取得失敗時だけ内部データへ戻る。
+  const summary = usePublicData
+    ? publicIndex.data.summary
+    : isPublicCopy && publicIndex.isPending
+      ? undefined
+      : state.data
+        ? summarizeState(state.data)
+        : undefined;
+  const entrySummaries = usePublicData
+    ? publicIndex.data.entries
+    : state.data?.entries.map(entryToSummary) ?? [];
+  const candidates = usePublicData ? publicCandidates.data : state.data?.candidates;
+  const plans = usePublicData ? publicPlans.data : state.data?.plans;
+  const dataReady = Boolean(state.data)
+    && (!isPublicCopy || publicIndex.isSuccess || publicIndex.isError);
   const nextPlan = useMemo(
-    () => data?.plans.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
-      ?? data?.plans.find((p) => p.status === "planned"),
-    [data],
+    () => plans?.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
+      ?? plans?.find((p) => p.status === "planned"),
+    [plans],
   );
-  // これからの旅タブには未完了の予定だけを出す。完了した旅は旅日記タブで見る（tenの希望、2026-12-23）
-  const otherPlans = data?.plans.filter((p) => p.status === "planned" && p.id !== nextPlan?.id) ?? [];
+  // これからの旅タブには未完了の予定だけを出す。完了した旅は旅日記タブで見る（所有者の希望、2026-12-23）
+  const otherPlans = plans?.filter((p) => p.status === "planned" && p.id !== nextPlan?.id) ?? [];
+  const diaryNextPlan = usePublicData
+    ? publicIndex.data.plannedPlans.find((p) => daysUntil(p.date) >= 0)
+      ?? publicIndex.data.plannedPlans[0]
+    : nextPlan;
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -231,32 +215,32 @@ export function App() {
         </header>
         <p className="mt-3 flex flex-wrap gap-1.5 text-xs">
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">出発地：千葉県船橋市</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">旅 {data?.entries.length ?? 0} 回</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">説法 {data?.entries.filter((e) => e.characterName).length ?? 0} 人</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">使った費用 合計 {yenFmt(data?.entries.reduce((s, e) => s + e.totalCostYen, 0) ?? 0)}</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">文太と一緒 {data?.entries.filter((e) => e.withBunta).length ?? 0} 回</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">余り予算 {yenFmt(data?.entries.reduce((s, e) => s + (e.budgetYen - e.totalCostYen), 0) ?? 0)}</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">トラブル {data?.entries.filter((e) => e.trouble).length ?? 0} 回</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">思いがけない出会い {data?.entries.filter((e) => e.unexpectedName || e.unexpectedNote).length ?? 0} 回</span>
-          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">旅 {summary?.entryCount ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">説法 {summary?.sermonCount ?? 0} 人</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">使った費用 合計 {yenFmt(summary?.totalCostYen ?? 0)}</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">文太と一緒 {summary?.withBuntaCount ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">余り予算 {yenFmt(summary?.remainingBudgetYen ?? 0)}</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">トラブル {summary?.troubleCount ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">思いがけない出会い {summary?.unexpectedCount ?? 0} 回</span>
+          <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {summary?.overseasCount ?? 0} 回</span>
         </p>
 
-        {!data && state.isPending && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
-        {!data && state.error && (
+        {!dataReady && (state.isPending || (isPublicCopy && publicIndex.isPending)) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
+        {!state.data && state.error && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
             <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); }}>もう一度開く</button>
           </div>
         )}
 
-        {data && (
+        {dataReady && (
           <>
             {/* Tabs: 旅日記（結果）／これからの旅／行き先候補／旅の決まり */}
             <div role="tablist" aria-label="表示切り替え" className="sticky top-2 z-40 mt-4 grid grid-cols-4 gap-1 rounded-full bg-[var(--surface)] p-1 shadow-md">
               {([
-                { id: "diary", label: "旅日記", count: data.entries.length },
-                { id: "upcoming", label: "これからの旅", count: data.plans.filter((p) => p.status === "planned").length },
-                { id: "candidates", label: "行き先候補", count: data.candidates.length },
+                { id: "diary", label: "旅日記", count: summary?.entryCount ?? 0 },
+                { id: "upcoming", label: "これからの旅", count: summary?.plannedPlanCount ?? 0 },
+                { id: "candidates", label: "行き先候補", count: summary?.candidateCount ?? 0 },
                 { id: "rules", label: "旅の決まり", count: null },
               ] as const).map((t) => (
                 <button
@@ -325,24 +309,33 @@ export function App() {
             {tab === "upcoming" && (
             <section id="panel-upcoming" role="tabpanel" aria-labelledby="tab-upcoming" aria-label="これからの旅" className="mt-6">
               <h2 className="font-mincho text-2xl font-bold">これからの旅</h2>
-              {nextPlan ? (
+              {usePublicData && (publicPlans.isPending || publicCandidates.isPending) && (
+                <p className="py-10 text-center text-[var(--dim)]">予定を読み込んでいるわ…</p>
+              )}
+              {usePublicData && (publicPlans.isError || publicCandidates.isError) && (
+                <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5 text-center">
+                  <p>予定を取得できなかったわ（{publicPlans.error?.message ?? publicCandidates.error?.message}）。</p>
+                  <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void publicPlans.refetch(); void publicCandidates.refetch(); }}>もう一度取得する</button>
+                </div>
+              )}
+              {plans && candidates && nextPlan ? (
                 <PlanCard
                   plan={nextPlan}
-                  candidate={data.candidates.find((c) => c.id === nextPlan.candidateId)}
+                  candidate={candidates?.find((c) => c.id === nextPlan.candidateId)}
                   hero
                 />
-              ) : (
+              ) : plans && candidates ? (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5">
                   <p className="leading-relaxed">次の行き先はまだ決まっていないわ。日付は気ままでいいの。月4回は目安、決まった曜日もないわ。行き先候補から選ぶか、行き先は私に任せなさい。出かける前日には必ず声をかけて、天候を見て準備を報告するからね。小雨なら延期か、思いきって車もありよ。</p>
                 </div>
-              )}
-              {otherPlans.length > 0 && (
+              ) : null}
+              {plans && candidates && otherPlans.length > 0 && (
                 <div className="mt-4 space-y-3">
                   {otherPlans.map((p) => (
                     <PlanCard
                       key={p.id}
                       plan={p}
-                      candidate={data.candidates.find((c) => c.id === p.candidateId)}
+                      candidate={candidates?.find((c) => c.id === p.candidateId)}
                         />
                   ))}
                 </div>
@@ -355,13 +348,22 @@ export function App() {
             <section id="panel-candidates" role="tabpanel" aria-labelledby="tab-candidates" aria-label="行き先候補" className="mt-6">
               <h2 className="font-mincho text-2xl font-bold">行き先候補</h2>
               <p className="mt-1 text-sm text-[var(--dim)]">実在する場所だけを並べているわ。営業日や料金は出かける前に出典で確認しなさい。</p>
+              {usePublicData && publicCandidates.isPending && (
+                <p className="py-10 text-center text-[var(--dim)]">行き先候補を読み込んでいるわ…</p>
+              )}
+              {usePublicData && publicCandidates.isError && (
+                <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5 text-center">
+                  <p>行き先候補を取得できなかったわ（{publicCandidates.error.message}）。</p>
+                  <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void publicCandidates.refetch(); }}>もう一度取得する</button>
+                </div>
+              )}
               <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
                 <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={buntaOnly}
                   onChange={(e) => setBuntaOnly(e.target.checked)} aria-label="文太と行ける候補だけ表示" />
-                文太と行ける候補だけ表示（{data.candidates.filter((c) => c.petFriendly).length} 件）
+                文太と行ける候補だけ表示（{candidates?.filter((c) => c.petFriendly).length ?? 0} 件）
               </label>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                {data.candidates.filter((c) => !buntaOnly || c.petFriendly).map((c) => (
+                {(candidates ?? []).filter((c) => !buntaOnly || c.petFriendly).map((c) => (
                   <article key={c.id} className="overflow-hidden rounded-3xl bg-[var(--surface)] shadow-sm">
                     {IMAGES[c.imageKey] && (
                       <figure>
@@ -397,7 +399,7 @@ export function App() {
                   </article>
                 ))}
               </div>
-              {data.candidates.length === 0 && <p className="mt-4 text-[var(--dim)]">候補はまだないわ。実在の場所を私が見つけて並べるから、待っていなさい。</p>}
+              {candidates?.length === 0 && <p className="mt-4 text-[var(--dim)]">候補はまだないわ。実在の場所を私が見つけて並べるから、待っていなさい。</p>}
             </section>
             )}
 
@@ -405,15 +407,15 @@ export function App() {
             {tab === "diary" && (
             <section id="panel-diary" role="tabpanel" aria-labelledby="tab-diary" aria-label="旅日記" className="mt-6">
               <h2 className="font-mincho text-2xl font-bold">旅日記</h2>
-              {data.entries.length === 0 ? (
+              {entrySummaries.length === 0 ? (
                 <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5 leading-relaxed">
                   <p>
                     まだ一頁も書かれていないわ。最初の旅から帰ったら、食べたものと説法の顛末をここに刻みなさい。失敗や思いがけない出会いがあったら、それも旅の醍醐味として正直にね。
                   </p>
-                  {nextPlan && (
+                  {diaryNextPlan && (
                     <>
                       <p className="mt-3 text-sm text-[var(--dim)]">
-                        次回は{fmtDate(nextPlan.date)}「{nextPlan.title}」よ。予定と準備は「これからの旅」タブにあるわ。
+                        次回は{fmtDate(diaryNextPlan.date)}「{diaryNextPlan.title}」よ。予定と準備は「これからの旅」タブにあるわ。
                       </p>
                       <button type="button" className={`${btnPrimary} mt-3`} onClick={() => setTab("upcoming")}>これからの旅を見る</button>
                     </>
@@ -421,7 +423,11 @@ export function App() {
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
-                  {data.entries.map((e) => (
+                  {entrySummaries.map((e) => {
+                    const detail = usePublicData
+                      ? (expandedEntryId === e.id ? publicEntry.data : undefined)
+                      : state.data?.entries.find((entry) => entry.id === e.id);
+                    return (
                     <article key={e.id} className="rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
                       <button
                         type="button"
@@ -431,7 +437,7 @@ export function App() {
                         onClick={() => setExpandedEntryId(expandedEntryId === e.id ? null : e.id)}
                       >
                         <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-bold text-[var(--accent)]">{dateRangeLabel(e.date, e.endDate)}・{e.transport}で出発{e.transport === "飛行機" && <span className="ml-2 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-bold text-[var(--on-accent)]">海外</span>}{e.withBunta && <span className="ml-2 rounded-full bg-[var(--peach)] px-2.5 py-0.5 text-xs font-bold text-white">文太と一緒</span>}{(e.trouble || e.unexpectedName || e.unexpectedNote) && <span className="ml-2 rounded-full bg-[var(--gold)] px-2.5 py-0.5 text-xs font-bold text-white">旅の醍醐味あり</span>}</span>
+                          <span className="block text-xs font-bold text-[var(--accent)]">{dateRangeLabel(e.date, e.endDate)}・{e.transport}で出発{e.transport === "飛行機" && <span className="ml-2 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-bold text-[var(--on-accent)]">海外</span>}{e.withBunta && <span className="ml-2 rounded-full bg-[var(--peach)] px-2.5 py-0.5 text-xs font-bold text-white">文太と一緒</span>}{(e.hasTrouble || e.hasUnexpected) && <span className="ml-2 rounded-full bg-[var(--gold)] px-2.5 py-0.5 text-xs font-bold text-white">旅の醍醐味あり</span>}</span>
                           <span className="font-mincho mt-1 block text-xl font-bold">{e.title}</span>
                           <span className="mt-1 block text-sm text-[var(--gold)]" aria-label={`満足度 ${e.rating} / 5`}>{"★".repeat(e.rating)}{"☆".repeat(5 - e.rating)}</span>
                           {[e.place, e.food, e.characterName].filter(Boolean).length > 0 && (
@@ -441,68 +447,77 @@ export function App() {
                             {expandedEntryId === e.id ? "詳細を閉じる ▲" : "本文・費用・写真を開く ▼"}
                           </span>
                         </span>
-                        {e.photoUrls[0] && (
-                          <img src={e.photoUrls[0]} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover sm:h-20 sm:w-20" loading="lazy" />
+                        {e.photoUrl && (
+                          <img src={e.photoUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover sm:h-20 sm:w-20" loading="lazy" />
                         )}
                       </button>
-                      {expandedEntryId === e.id && (
+                      {expandedEntryId === e.id && usePublicData && publicEntry.isPending && (
+                        <p className="mt-3 text-center text-[var(--dim)]">日記の詳細を読み込んでいるわ…</p>
+                      )}
+                      {expandedEntryId === e.id && usePublicData && publicEntry.isError && (
+                        <div className="mt-3 rounded-2xl bg-[var(--bg)] p-4 text-center">
+                          <p>日記の詳細を取得できなかったわ（{publicEntry.error.message}）。</p>
+                          <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void publicEntry.refetch(); }}>もう一度取得する</button>
+                        </div>
+                      )}
+                      {expandedEntryId === e.id && detail && (
                       <>
-                      {e.photoUrls.length > 0 && (
+                      {detail.photoUrls.length > 0 && (
                         <figure className="mt-3">
-                          <div className={`grid gap-2 ${e.photoUrls.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
-                            {e.photoUrls.map((u, i) => (
-                              <img key={u} src={u} alt={e.photoCaption || `${e.title}の旅先写真${i + 1}枚目`}
-                                className={`w-full rounded-2xl object-cover ${(e.photoUrls.length === 3 || e.photoUrls.length === 5) && i === 0 ? "col-span-2 h-56" : "h-44"}`} loading="lazy" />
+                          <div className={`grid gap-2 ${detail.photoUrls.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+                            {detail.photoUrls.map((u, i) => (
+                              <img key={u} src={u} alt={detail.photoCaption || `${detail.title}の旅先写真${i + 1}枚目`}
+                                className={`w-full rounded-2xl object-cover ${(detail.photoUrls.length === 3 || detail.photoUrls.length === 5) && i === 0 ? "col-span-2 h-56" : "h-44"}`} loading="lazy" />
                             ))}
                           </div>
-                          {e.photoCaption && <figcaption className="mt-1 text-xs text-[var(--dim)]">{e.photoCaption}</figcaption>}
+                          {detail.photoCaption && <figcaption className="mt-1 text-xs text-[var(--dim)]">{detail.photoCaption}</figcaption>}
                         </figure>
                       )}
-                      {(e.totalCostYen > 0 || e.budgetYen > 0) && (
+                      {(detail.totalCostYen > 0 || detail.budgetYen > 0) && (
                         <div className="mt-3 rounded-2xl bg-[var(--bg)] p-4 text-sm">
                           <h4 className="font-bold">かかった費用</h4>
                           <dl className="mt-2 space-y-1">
-                            <div className="flex justify-between"><dt>旅費（交通費）</dt><dd>{e.transportCostYen === 0 ? "¥0（歩いた／自転車／飛行）" : yenFmt(e.transportCostYen)}</dd></div>
-                            <div className="flex justify-between"><dt>食事代</dt><dd>{yenFmt(e.foodCostYen)}</dd></div>
-                            <div className="flex justify-between"><dt>お土産代</dt><dd>{yenFmt(e.souvenirCostYen)}</dd></div>
-                            <div className="flex justify-between"><dt>宿泊費</dt><dd>{e.lodgingCostYen === 0 ? "¥0（日帰り）" : yenFmt(e.lodgingCostYen)}</dd></div>
-                            <div className="flex justify-between"><dt>その他（入場料など）</dt><dd>{yenFmt(e.otherCostYen)}</dd></div>
-                            <div className="flex justify-between border-t border-[var(--border)] pt-1 font-bold"><dt>合計</dt><dd>{yenFmt(e.totalCostYen)}</dd></div>
-                            {e.budgetYen > 0 && (
+                            <div className="flex justify-between"><dt>旅費（交通費）</dt><dd>{detail.transportCostYen === 0 ? "¥0（歩いた／自転車／飛行）" : yenFmt(detail.transportCostYen)}</dd></div>
+                            <div className="flex justify-between"><dt>食事代</dt><dd>{yenFmt(detail.foodCostYen)}</dd></div>
+                            <div className="flex justify-between"><dt>お土産代</dt><dd>{yenFmt(detail.souvenirCostYen)}</dd></div>
+                            <div className="flex justify-between"><dt>宿泊費</dt><dd>{detail.lodgingCostYen === 0 ? "¥0（日帰り）" : yenFmt(detail.lodgingCostYen)}</dd></div>
+                            <div className="flex justify-between"><dt>その他（入場料など）</dt><dd>{yenFmt(detail.otherCostYen)}</dd></div>
+                            <div className="flex justify-between border-t border-[var(--border)] pt-1 font-bold"><dt>合計</dt><dd>{yenFmt(detail.totalCostYen)}</dd></div>
+                            {detail.budgetYen > 0 && (
                               <div className="flex justify-between">
-                                <dt>予算 {yenFmt(e.budgetYen)} との差</dt>
+                                <dt>予算 {yenFmt(detail.budgetYen)} との差</dt>
                                 <dd className="font-bold text-[var(--accent)]">
-                                  {e.totalCostYen <= e.budgetYen
-                                    ? `${yenFmt(e.budgetYen - e.totalCostYen)} 余らせたわ`
-                                    : `${yenFmt(e.totalCostYen - e.budgetYen)} 超過よ`}
+                                  {detail.totalCostYen <= detail.budgetYen
+                                    ? `${yenFmt(detail.budgetYen - detail.totalCostYen)} 余らせたわ`
+                                    : `${yenFmt(detail.totalCostYen - detail.budgetYen)} 超過よ`}
                                 </dd>
                               </div>
                             )}
                           </dl>
-                          {e.expenseNote && <Md text={e.expenseNote} className="mt-2 leading-relaxed" />}
+                          {detail.expenseNote && <Md text={detail.expenseNote} className="mt-2 leading-relaxed" />}
                         </div>
                       )}
                       <dl className="mt-3 space-y-2 text-sm leading-relaxed">
-                        {e.place && <div><dt className="font-bold text-[var(--peach)]">訪れた場所</dt><dd>{e.place}</dd></div>}
-                        {e.food && <div><dt className="font-bold text-[var(--peach)]">食べたもの</dt><dd>{e.food}</dd></div>}
-                        {e.characterName && <div><dt className="font-bold text-[var(--peach)]">説法相手</dt><dd>{e.characterName}</dd></div>}
-                        {e.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="font-sermon text-base leading-loose"><Md text={e.sermon} /></dd></div>}
-                        {e.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="font-diary text-base leading-loose"><Md text={e.body} /></dd></div>}
-                        {e.withBunta && e.buntaNote && <div><dt className="font-bold text-[var(--peach)]">文太の様子</dt><dd><Md text={e.buntaNote} /></dd></div>}
+                        {detail.place && <div><dt className="font-bold text-[var(--peach)]">訪れた場所</dt><dd>{detail.place}</dd></div>}
+                        {detail.food && <div><dt className="font-bold text-[var(--peach)]">食べたもの</dt><dd>{detail.food}</dd></div>}
+                        {detail.characterName && <div><dt className="font-bold text-[var(--peach)]">説法相手</dt><dd>{detail.characterName}</dd></div>}
+                        {detail.sermon && <div><dt className="font-bold text-[var(--peach)]">説法</dt><dd className="font-sermon text-base leading-loose"><Md text={detail.sermon} /></dd></div>}
+                        {detail.body && <div><dt className="font-bold text-[var(--peach)]">日記</dt><dd className="font-diary text-base leading-loose"><Md text={detail.body} /></dd></div>}
+                        {detail.withBunta && detail.buntaNote && <div><dt className="font-bold text-[var(--peach)]">文太の様子</dt><dd><Md text={detail.buntaNote} /></dd></div>}
                       </dl>
-                      {(e.trouble || e.unexpectedName || e.unexpectedNote) && (
+                      {(detail.trouble || detail.unexpectedName || detail.unexpectedNote) && (
                         <div className="mt-3 rounded-2xl bg-[var(--bg)] p-4 text-sm leading-relaxed">
                           <h4 className="font-bold">旅の醍醐味</h4>
-                          {e.trouble && (
+                          {detail.trouble && (
                             <div className="mt-2">
-                              <span className="font-bold text-[var(--peach)]">トラブル・失敗{e.troubleKind ? `（${e.troubleKind}）` : ""}：</span>
-                              <Md text={e.trouble} />
+                              <span className="font-bold text-[var(--peach)]">トラブル・失敗{detail.troubleKind ? `（${detail.troubleKind}）` : ""}：</span>
+                              <Md text={detail.trouble} />
                             </div>
                           )}
-                          {(e.unexpectedName || e.unexpectedNote) && (
+                          {(detail.unexpectedName || detail.unexpectedNote) && (
                             <div className="mt-2">
-                              <span className="font-bold text-[var(--peach)]">思いがけない出会い{e.unexpectedName ? `（${e.unexpectedName}）` : ""}：</span>
-                              {e.unexpectedNote && <Md text={e.unexpectedNote} />}
+                              <span className="font-bold text-[var(--peach)]">思いがけない出会い{detail.unexpectedName ? `（${detail.unexpectedName}）` : ""}：</span>
+                              {detail.unexpectedNote && <Md text={detail.unexpectedNote} />}
                             </div>
                           )}
                         </div>
@@ -510,7 +525,8 @@ export function App() {
                       </>
                       )}
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -524,21 +540,19 @@ export function App() {
           </>
         )}
         {state.data && (
-          <p className="mt-10 text-center text-xs text-[var(--dim)]">
-            {isPublicCopy && state.data.publicUpdatedAt
-              ? `公開データ更新日: ${state.data.publicUpdatedAt}`
-              : isPublicCopy && state.data.publicError
-                ? `公開データを取得できませんでした（${state.data.publicError}）。内部データを表示しています（viewer: ${state.data.viewerSource}）`
-                : `データソース: 内部データ（viewer: ${state.data.viewerSource}）`}
-          </p>
+          <div className="mt-10 text-center text-xs text-[var(--dim)]">
+            {usePublicData ? (
+              <p>公開データ更新日: {publicIndex.data.updatedAt}</p>
+            ) : isPublicCopy && publicIndex.isError ? (
+              <>
+                <p>公開データを取得できませんでした（{publicIndex.error.message}）。内部データを表示しています（viewer: {state.data.viewerSource}）</p>
+                <button type="button" className={`${btnGhost} mt-3`} onClick={() => { void publicIndex.refetch(); }}>公開データをもう一度取得する</button>
+              </>
+            ) : (
+              <p>データソース: 内部データ（viewer: {state.data.viewerSource}）</p>
+            )}
+          </div>
         )}
-        <p className="mt-2 text-center text-xs text-[var(--dim)]">
-          {publicDataProbe.status === "pending"
-            ? `診断：同一オリジンJSON取得を確認中（${publicDataProbe.requestedPath}）`
-            : publicDataProbe.status === "ok"
-              ? `診断：同一オリジンJSON取得 成功（${publicDataProbe.requestedPath} / HTTP ${publicDataProbe.httpStatus} / ${publicDataProbe.contentType} / ${publicDataProbe.marker}）`
-              : `診断：同一オリジンJSON取得 失敗（${publicDataProbe.requestedPath} / ${publicDataProbe.detail}）`}
-        </p>
       </main>
 
     </div>
