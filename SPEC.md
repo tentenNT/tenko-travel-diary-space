@@ -46,6 +46,17 @@
 - `deleteentry`：日記記録を削除する
 - `seedinitial`：初期候補を種まきする
 
+## 公開データ方式
+
+公開リンク版は公開時点のデータのコピーを保持し、コードを同期してもデータは同期されない。そのため、公開用データをリポジトリに置き、スペースが表示時に読みに行く方式を取る。
+
+- 正本はローカルのDBである。`public-data/diary.json` は配布用コピーであり、正本ではない。
+- `public-data/diary.json` の形は `{version, updatedAt, candidates, plans, entries}` で、各要素は `getState` の応答と同じ形にする。日記の `photoUrls` は絶対URLにする。
+- 写真は `public-data/photos/` にASCII名で置き、`photoUrls` は `https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/<ファイル名>` 形式にする。
+- クライアントは表示時に `https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json` を `cache: "no-store"` で取得し、`candidates` / `plans` / `entries` が配列であることを確かめてから表示に使う。外部データを使った場合はフッター付近に「公開データ更新日」を小さく表示する。
+- 取得失敗・不正な形の場合は、従来どおり内部データ（`api.getState`）へフォールバックする。サーバー側と認可ガードは変えず、画面の読み取り専用設計も維持する。
+- 公開用JSONと写真の更新は、コード変更と同じくPull Request経由で行い、所有者のレビュー・マージ後に `main` へ反映する。公開リンク側は、コードの更新同期後に新しいクライアントで公開用JSONを読みに行くため、リンク自体を作り直さなくても日記データを更新できる。
+
 ## 受け入れ条件
 
 - 主要画面が表示され、主要アクションがエラーなく実行できる

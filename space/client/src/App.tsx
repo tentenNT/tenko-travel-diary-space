@@ -16,6 +16,33 @@ type State = ApiResponse<typeof api, "getState">;
 type Candidate = State["candidates"][number];
 type Plan = State["plans"][number];
 
+// 公開リンク版は公開時点のデータのコピーを保持し、コードを同期しても
+// データは同期されない。そのため公開用データをリポジトリに置き、表示時に
+// 読みに行く。取得できない場合や形が不正な場合は、従来どおり内部データ
+// （api.getState）を表示する。正本はあくまでローカルのDBで、公開用JSONは
+// 配布用コピーである（SPEC.md「公開データ方式」参照）。
+const PUBLIC_DATA_URL =
+  "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json";
+
+async function fetchPublicData(): Promise<{ data: State; updatedAt: string } | null> {
+  try {
+    const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
+    if (!res.ok) return null;
+    const json: unknown = await res.json();
+    if (typeof json !== "object" || json === null) return null;
+    const { candidates, plans, entries, updatedAt } = json as Record<string, unknown>;
+    if (!Array.isArray(candidates) || !Array.isArray(plans) || !Array.isArray(entries)) {
+      return null;
+    }
+    return {
+      data: { candidates, plans, entries } as State,
+      updatedAt: typeof updatedAt === "string" ? updatedAt : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 const IMAGES: Record<string, string> = {
   market: marketImg, andersen: andersenImg, daijingu: daijinguImg,
   sanbanze: sanbanzeImg, hokekyoji: hokekyojiImg,
@@ -122,13 +149,19 @@ function Md({ text, className }: { text: string; className?: string }) {
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 export function App() {
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const publicData = useQuery({
+    queryKey: ["public-data"],
+    queryFn: fetchPublicData,
+    retry: false,
+  });
 
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
 
-  const data = state.data;
+  // 公開用JSONが取れればそれを表示に使い、取れなければ内部データへ戻る。
+  const data = publicData.data?.data ?? state.data;
   const nextPlan = useMemo(
     () => data?.plans.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
       ?? data?.plans.find((p) => p.status === "planned"),
@@ -162,11 +195,11 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
         </p>
 
-        {state.isPending && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
-        {state.error && (
+        {!data && (state.isPending || publicData.isPending) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
+        {!data && state.error && !publicData.isPending && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
-            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => state.refetch()}>もう一度開く</button>
+            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); void publicData.refetch(); }}>もう一度開く</button>
           </div>
         )}
 
@@ -443,6 +476,11 @@ export function App() {
             </footer>
             )}
           </>
+        )}
+        {publicData.data?.updatedAt && (
+          <p className="mt-10 text-center text-xs text-[var(--dim)]">
+            公開データ更新日: {publicData.data.updatedAt}
+          </p>
         )}
       </main>
 
