@@ -161,15 +161,22 @@ function assertEntry(entry, index, planIds) {
     "troubleKind", "trouble", "unexpectedName", "unexpectedNote",
   ]) assertString(entry, key, label);
   assertDateRange(entry, label);
-  assertInteger(entry, "rating", label, { min: 0, max: 5 });
+  assertInteger(entry, "rating", label, { min: 1, max: 5 });
   for (const key of [
     "budgetYen", "transportCostYen", "foodCostYen", "souvenirCostYen",
     "lodgingCostYen", "otherCostYen", "totalCostYen",
   ]) assertInteger(entry, key, label, { min: 0 });
   if (!Array.isArray(entry.photoUrls)
     || entry.photoUrls.length > 5
-    || !entry.photoUrls.every((url) => typeof url === "string")) {
-    fail(`${label}.photoUrls は5件以下の文字列配列である必要があります`);
+    || !entry.photoUrls.every((url) => {
+      if (typeof url !== "string" || url.length === 0) return false;
+      try {
+        return new URL(url).protocol === "https:";
+      } catch {
+        return false;
+      }
+    })) {
+    fail(`${label}.photoUrls は5件以下のHTTPS絶対URL配列である必要があります`);
   }
   assertBoolean(entry, "withBunta", label);
 }

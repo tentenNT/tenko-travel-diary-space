@@ -66,7 +66,7 @@
 - クライアントは取得したJSONの形、`snapshotId` の一致、バイト数を検証する。Web Cryptoが使える環境ではSHA-256も検証する。使えない環境では全体を落とさず、バイト数、`snapshotId`、データ形の検証で表示可否を決める。
 - `index.json` の取得または検証に失敗した場合に限って `getState` で内部データを取得してフォールバックし、画面下部に理由と viewer 種別を表示して再試行できるようにする。候補・予定・日記詳細の取得または検証に失敗した場合は、該当箇所へ理由を表示して再試行できるようにする。
 - サーバー `getViewer` は `isPublicCopy` と `viewerSource` だけを返し、候補・予定・日記データを含めない。`getState` は内部DB全データと `isPublicCopy`、`viewerSource` を返す。公開用データの埋め込み、サーバー側の外部取得、公開データ検証は行わない。認可ガードと画面の読み取り専用設計は維持する。
-- 写真は外部ストレージ（Cloudflare R2、非公開バケット）に横800px・品質70程度へ圧縮してASCII名で置き、読み取り専用Worker経由で配信する。日記の `photoUrls` は `https://tenko-assets.tentenco64.workers.dev/photos/<ファイル名>` 形式の絶対URLにする。リポジトリへ写真バイナリは置かない。写真の表示（画像読み込み）は公開側でも成立する。
+- 写真は外部ストレージ（Cloudflare R2、非公開バケット）に横800px・品質70程度へ圧縮してASCII名で置き、読み取り専用Worker経由で配信する。日記の `photoUrls` は `https://tenko-assets.tentenco64.workers.dev/photos/<ファイル名>` 形式のHTTPS絶対URLにする。写真が無い場合は空配列とし、空文字は使わない。生成スクリプトは各要素をURLとして解析し、HTTPSでないものを拒否する。日記の `rating` はサーバー入力と同じ整数1〜5とする。リポジトリへ写真バイナリは置かない。写真の表示（画像読み込み）は公開側でも成立する。
 - 公開用データの更新は、コード変更と同じくPull Request経由で行う。ローカルDBから同一スナップショットJSONを作り、利用者名や固有識別子が含まれる場合は所有者等の役割名へ一般化してから、写真を外部ストレージへアップロードし、`bun space/scripts/generate-public-data.mjs <snapshot.json>` で分割JSONとregistryを再生成する。マージ・適用後に公開リンクの更新同期を行うと、新しい静的JSONが公開側へ届く。リンク自体を作り直す必要はない。
 
 ## 受け入れ条件
