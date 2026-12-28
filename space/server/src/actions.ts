@@ -7,6 +7,7 @@ import {
   endDateStr,
   isMuseWriteViewer,
   isPublicCopyViewer,
+  viewerSource,
   photoKeysOf,
   SEED_FIRST_PLAN,
   stalePhotoKeys,
@@ -322,8 +323,9 @@ export const Actions = {
       // これが true のときだけ公開用JSONを読みに行く。ローカルでは
       // 正本であるローカルDBのデータを表示する。
       isPublicCopy: z.boolean(),
+      viewerSource: z.string(),
     }),
-    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean }> {
+    async handler(ctx): Promise<{ candidates: z.infer<typeof candidateOut>[]; plans: z.infer<typeof planOut>[]; entries: z.infer<typeof entryOut>[]; isPublicCopy: boolean; viewerSource: string }> {
       const s = await loadState(ctx);
       return {
         candidates: s.candidates.map((c) => ({
@@ -335,6 +337,7 @@ export const Actions = {
         plans: s.plans,
         entries: s.entries,
         isPublicCopy: isPublicCopyViewer(ctx.viewer),
+        viewerSource: viewerSource(ctx.viewer),
       };
     },
   }),

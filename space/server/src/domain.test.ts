@@ -10,6 +10,7 @@ import {
   SEED_FIRST_PLAN,
   stalePhotoKeys,
   uploadedPhotoKeys,
+  viewerSource,
 } from "./domain";
 
 describe("isRealCalendarDate（実在する暦日だけを受け付ける）", () => {
@@ -170,5 +171,14 @@ describe("isPublicCopyViewer（公開リンク版だけ公開用JSONを使う）
     expect(isPublicCopyViewer({ source: "peer" })).toBe(false);
     expect(isPublicCopyViewer(null)).toBe(false);
     expect(isPublicCopyViewer(undefined)).toBe(false);
+  });
+});
+
+describe("viewerSource（診断用）", () => {
+  test("viewer の種類をそのまま返し、無ければ none", () => {
+    expect(viewerSource({ source: "cloudflare" })).toBe("cloudflare");
+    expect(viewerSource({ source: "local" })).toBe("local");
+    expect(viewerSource(null)).toBe("none");
+    expect(viewerSource(undefined)).toBe("none");
   });
 });

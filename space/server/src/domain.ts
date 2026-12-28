@@ -26,6 +26,12 @@ export function isPublicCopyViewer(viewer: ViewerLike): boolean {
   return viewer != null && viewer.source === "cloudflare";
 }
 
+// 診断用：閲覧者の種類をそのまま返す。公開リンク版で isPublicCopy が
+// true にならない場合に、実際の viewer が何かを表示で切り分けるため。
+export function viewerSource(viewer: ViewerLike): string {
+  return viewer?.source ?? "none";
+}
+
 export function isMuseWriteViewer(viewer: ViewerLike): boolean {
   return (
     viewer != null &&

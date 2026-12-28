@@ -25,14 +25,20 @@ type Plan = State["plans"][number];
 const PUBLIC_DATA_URL =
   "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/diary.json";
 
-async function fetchPublicData(): Promise<{ data: State; updatedAt: string } | null> {
+type PublicDataResult =
+  | { ok: true; data: State; updatedAt: string }
+  | { ok: false; reason: string };
+
+async function fetchPublicData(): Promise<PublicDataResult> {
   try {
     const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
     const json: unknown = await res.json();
-    return parsePublicData<State>(json);
-  } catch {
-    return null;
+    const parsed = parsePublicData<State>(json);
+    if (!parsed) return { ok: false, reason: "公開JSONの形が不正" };
+    return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : "取得失敗" };
   }
 }
 
@@ -160,7 +166,7 @@ export function App() {
 
   // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
   // ローカルでは常に内部データ（正本）を表示する。
-  const data = isPublicCopy ? (publicData.data?.data ?? state.data) : state.data;
+  const data = isPublicCopy && publicData.data?.ok ? publicData.data.data : state.data;
   const nextPlan = useMemo(
     () => data?.plans.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
       ?? data?.plans.find((p) => p.status === "planned"),
@@ -476,9 +482,13 @@ export function App() {
             )}
           </>
         )}
-        {isPublicCopy && publicData.data?.updatedAt && (
+        {state.data && (
           <p className="mt-10 text-center text-xs text-[var(--dim)]">
-            公開データ更新日: {publicData.data.updatedAt}
+            {isPublicCopy && publicData.data?.ok
+              ? `公開データ更新日: ${publicData.data.updatedAt}`
+              : isPublicCopy && publicData.data && !publicData.data.ok
+                ? `公開データを取得できませんでした（${publicData.data.reason}）。内部データを表示しています（viewer: ${state.data.viewerSource}）`
+                : `データソース: 内部データ（viewer: ${state.data.viewerSource}）`}
           </p>
         )}
       </main>
