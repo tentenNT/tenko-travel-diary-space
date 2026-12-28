@@ -104,6 +104,42 @@ export type PublicFileMetadata = {
   sha256: string;
 };
 
+export type ViewerInfo = {
+  isPublicCopy: boolean;
+  viewerSource: string;
+};
+
+export type PublicIndexStatus = "idle" | "pending" | "success" | "error";
+
+export type InitialLoadPlan = {
+  route: "viewer" | "public-index" | "public-data" | "public-fallback" | "internal-state";
+  fetchPublicIndex: boolean;
+  fetchInternalState: boolean;
+};
+
+// 初期読み込みの経路を純粋関数で固定する。公開コピーの通常経路では
+// 軽量な viewer 判定の後に index.json だけを読み、候補・予定・日記全件を
+// 含む getState は呼ばない。内部DB全データを取得するのは、ローカル／
+// 接続相手の場合と、公開用 index.json の取得に失敗した場合だけである。
+export function initialLoadPlan(
+  viewer: ViewerInfo | undefined,
+  publicIndexStatus: PublicIndexStatus,
+): InitialLoadPlan {
+  if (!viewer) {
+    return { route: "viewer", fetchPublicIndex: false, fetchInternalState: false };
+  }
+  if (!viewer.isPublicCopy) {
+    return { route: "internal-state", fetchPublicIndex: false, fetchInternalState: true };
+  }
+  if (publicIndexStatus === "success") {
+    return { route: "public-data", fetchPublicIndex: false, fetchInternalState: false };
+  }
+  if (publicIndexStatus === "error") {
+    return { route: "public-fallback", fetchPublicIndex: false, fetchInternalState: true };
+  }
+  return { route: "public-index", fetchPublicIndex: true, fetchInternalState: false };
+}
+
 export type PublicIndex = {
   schemaVersion: 1;
   snapshotId: string;

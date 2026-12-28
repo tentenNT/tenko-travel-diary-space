@@ -17,6 +17,7 @@ import {
   fetchPublicEntry,
   fetchPublicIndex,
   fetchPublicPlans,
+  initialLoadPlan,
   summarizeState,
   type Candidate,
   type Plan,
@@ -134,18 +135,36 @@ function Md({ text, className }: { text: string; className?: string }) {
 // 拒否する（actions.ts の requireMuseWrite）。画面に残す操作は、タブ切り替え、
 // 日記カードの開閉、候補の「出典を見る」、文太フィルターだけ。
 export function App() {
-  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const viewer = useQuery({ queryKey: ["viewer"], queryFn: () => api.getViewer({}) });
   const [buntaOnly, setBuntaOnly] = useState(false);
   // 縦長の一枚ページを4タブに分ける。最初に開くのは旅の結果である「旅日記」。
   const [tab, setTab] = useState<"diary" | "upcoming" | "candidates" | "rules">("diary");
   const [expandedEntryId, setExpandedEntryId] = useState<number | null>(null);
 
-  const isPublicCopy = state.data?.isPublicCopy === true;
+  const isPublicCopy = viewer.data?.isPublicCopy === true;
+  // 公開コピーの通常経路では、軽量な viewer 判定の後に index.json だけを
+  // 読み、候補・予定・日記全件を含む getState は呼ばない。内部DB全データは
+  // ローカル／接続相手と、index.json 取得失敗時のフォールバックだけで読む。
   const publicIndex = useQuery({
     queryKey: ["public-data", "index"],
     queryFn: fetchPublicIndex,
-    enabled: isPublicCopy,
+    enabled: initialLoadPlan(viewer.data, "idle").fetchPublicIndex,
     retry: false,
+  });
+  const loadPlan = initialLoadPlan(
+    viewer.data,
+    publicIndex.isSuccess
+      ? "success"
+      : publicIndex.isError
+        ? "error"
+        : publicIndex.isPending
+          ? "pending"
+          : "idle",
+  );
+  const state = useQuery({
+    queryKey: ["state"],
+    queryFn: () => api.getState({}),
+    enabled: loadPlan.fetchInternalState,
   });
   const usePublicData = isPublicCopy && publicIndex.isSuccess;
   const publicCandidates = useQuery({
@@ -175,18 +194,16 @@ export function App() {
   // 必要になった時点で遅延取得する。index取得失敗時だけ内部データへ戻る。
   const summary = usePublicData
     ? publicIndex.data.summary
-    : isPublicCopy && publicIndex.isPending
-      ? undefined
-      : state.data
-        ? summarizeState(state.data)
-        : undefined;
+    : state.data
+      ? summarizeState(state.data)
+      : undefined;
   const entrySummaries = usePublicData
     ? publicIndex.data.entries
     : state.data?.entries.map(entryToSummary) ?? [];
   const candidates = usePublicData ? publicCandidates.data : state.data?.candidates;
   const plans = usePublicData ? publicPlans.data : state.data?.plans;
-  const dataReady = Boolean(state.data)
-    && (!isPublicCopy || publicIndex.isSuccess || publicIndex.isError);
+  const dataReady = usePublicData
+    || (loadPlan.fetchInternalState && Boolean(state.data));
   const nextPlan = useMemo(
     () => plans?.find((p) => p.status === "planned" && daysUntil(p.date) >= 0)
       ?? plans?.find((p) => p.status === "planned"),
@@ -225,8 +242,14 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {summary?.overseasCount ?? 0} 回</span>
         </p>
 
-        {!dataReady && (state.isPending || (isPublicCopy && publicIndex.isPending)) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
-        {!state.data && state.error && (
+        {!dataReady && (viewer.isFetching || publicIndex.isFetching || state.isFetching) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
+        {!dataReady && viewer.error && (
+          <div className="py-16 text-center">
+            <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
+            <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void viewer.refetch(); }}>もう一度開く</button>
+          </div>
+        )}
+        {!dataReady && !viewer.error && state.error && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
             <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); }}>もう一度開く</button>
@@ -539,17 +562,17 @@ export function App() {
             )}
           </>
         )}
-        {state.data && (
+        {viewer.data && (usePublicData || state.data) && (
           <div className="mt-10 text-center text-xs text-[var(--dim)]">
             {usePublicData ? (
               <p>公開データ更新日: {publicIndex.data.updatedAt}</p>
             ) : isPublicCopy && publicIndex.isError ? (
               <>
-                <p>公開データを取得できませんでした（{publicIndex.error.message}）。内部データを表示しています（viewer: {state.data.viewerSource}）</p>
+                <p>公開データを取得できませんでした（{publicIndex.error.message}）。内部データを表示しています（viewer: {viewer.data.viewerSource}）</p>
                 <button type="button" className={`${btnGhost} mt-3`} onClick={() => { void publicIndex.refetch(); }}>公開データをもう一度取得する</button>
               </>
             ) : (
-              <p>データソース: 内部データ（viewer: {state.data.viewerSource}）</p>
+              <p>データソース: 内部データ（viewer: {viewer.data.viewerSource}）</p>
             )}
           </div>
         )}

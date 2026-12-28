@@ -24,26 +24,176 @@ function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function assertSnapshot(input) {
-  if (!isRecord(input)) throw new Error("入力スナップショットがオブジェクトではありません");
-  if (input.version !== 1) throw new Error("入力スナップショットの version は 1 である必要があります");
-  if (typeof input.updatedAt !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.updatedAt)) {
-    throw new Error("入力スナップショットの updatedAt は YYYY-MM-DD である必要があります");
+function fail(message) {
+  throw new Error(`入力スナップショットが不正です: ${message}`);
+}
+
+function assertExactKeys(record, keys, label) {
+  const actual = Object.keys(record).sort();
+  const expected = [...keys].sort();
+  if (actual.length !== expected.length || actual.some((key, i) => key !== expected[i])) {
+    fail(`${label} の項目は ${expected.join(", ")} である必要があります`);
+  }
+}
+
+function assertString(record, key, label) {
+  if (typeof record[key] !== "string") fail(`${label}.${key} は文字列である必要があります`);
+}
+
+function assertBoolean(record, key, label) {
+  if (typeof record[key] !== "boolean") fail(`${label}.${key} は真偽値である必要があります`);
+}
+
+function assertInteger(record, key, label, { min = null, max = null } = {}) {
+  const value = record[key];
+  if (!Number.isInteger(value)) fail(`${label}.${key} は整数である必要があります`);
+  if (min !== null && value < min) fail(`${label}.${key} は ${min} 以上である必要があります`);
+  if (max !== null && value > max) fail(`${label}.${key} は ${max} 以下である必要があります`);
+}
+
+function assertId(record, label) {
+  assertInteger(record, "id", label, { min: 1 });
+}
+
+function assertNullableId(record, key, label) {
+  if (record[key] !== null) assertInteger(record, key, label, { min: 1 });
+}
+
+function isRealDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
+function assertDateRange(record, label) {
+  if (!isRealDate(record.date)) fail(`${label}.date は実在する YYYY-MM-DD である必要があります`);
+  if (record.endDate !== "" && !isRealDate(record.endDate)) {
+    fail(`${label}.endDate は空文字または実在する YYYY-MM-DD である必要があります`);
+  }
+  if (record.endDate !== "" && record.endDate < record.date) {
+    fail(`${label}.endDate は date 以後である必要があります`);
+  }
+}
+
+function assertUniqueIds(items, label) {
+  const ids = new Set();
+  for (const item of items) {
+    if (ids.has(item.id)) fail(`${label} id が重複しています: ${item.id}`);
+    ids.add(item.id);
+  }
+  return ids;
+}
+
+function assertCandidate(candidate, index) {
+  const label = `candidates[${index}]`;
+  if (!isRecord(candidate)) fail(`${label} はオブジェクトである必要があります`);
+  assertExactKeys(candidate, [
+    "id", "name", "area", "address", "summary", "food", "characterName",
+    "sermonTheme", "sourceUrl", "imageKey", "petFriendly", "petNote", "status",
+  ], label);
+  assertId(candidate, label);
+  for (const key of [
+    "name", "area", "address", "summary", "food", "characterName",
+    "sermonTheme", "sourceUrl", "imageKey", "petNote",
+  ]) assertString(candidate, key, label);
+  assertBoolean(candidate, "petFriendly", label);
+  if (candidate.status !== "candidate" && candidate.status !== "visited") {
+    fail(`${label}.status は candidate または visited である必要があります`);
+  }
+}
+
+function assertPlan(plan, index, candidateIds, prepIds) {
+  const label = `plans[${index}]`;
+  if (!isRecord(plan)) fail(`${label} はオブジェクトである必要があります`);
+  assertExactKeys(plan, [
+    "id", "candidateId", "title", "date", "endDate", "transport",
+    "departFrom", "notes", "budgetYen", "withBunta", "status", "prep",
+  ], label);
+  assertId(plan, label);
+  assertNullableId(plan, "candidateId", label);
+  if (plan.candidateId !== null && !candidateIds.has(plan.candidateId)) {
+    fail(`${label}.candidateId が候補を参照していません: ${plan.candidateId}`);
+  }
+  for (const key of ["title", "date", "endDate", "transport", "departFrom", "notes"]) {
+    assertString(plan, key, label);
+  }
+  assertDateRange(plan, label);
+  assertInteger(plan, "budgetYen", label, { min: 0 });
+  assertBoolean(plan, "withBunta", label);
+  if (!["planned", "done", "cancelled"].includes(plan.status)) {
+    fail(`${label}.status は planned、done、cancelled のいずれかである必要があります`);
+  }
+  if (!Array.isArray(plan.prep)) fail(`${label}.prep は配列である必要があります`);
+  plan.prep.forEach((item, prepIndex) => {
+    const prepLabel = `${label}.prep[${prepIndex}]`;
+    if (!isRecord(item)) fail(`${prepLabel} はオブジェクトである必要があります`);
+    assertExactKeys(item, ["id", "label", "done"], prepLabel);
+    assertId(item, prepLabel);
+    if (prepIds.has(item.id)) fail(`prep id が重複しています: ${item.id}`);
+    prepIds.add(item.id);
+    assertString(item, "label", prepLabel);
+    assertBoolean(item, "done", prepLabel);
+  });
+}
+
+function assertEntry(entry, index, planIds) {
+  const label = `entries[${index}]`;
+  if (!isRecord(entry)) fail(`${label} はオブジェクトである必要があります`);
+  assertExactKeys(entry, [
+    "id", "planId", "date", "endDate", "title", "place", "transport", "food",
+    "characterName", "sermon", "body", "rating", "budgetYen",
+    "transportCostYen", "foodCostYen", "souvenirCostYen", "lodgingCostYen",
+    "otherCostYen", "totalCostYen", "expenseNote", "photoUrls", "photoCaption",
+    "withBunta", "buntaNote", "troubleKind", "trouble", "unexpectedName",
+    "unexpectedNote",
+  ], label);
+  assertId(entry, label);
+  assertNullableId(entry, "planId", label);
+  if (entry.planId !== null && !planIds.has(entry.planId)) {
+    fail(`${label}.planId が予定を参照していません: ${entry.planId}`);
+  }
+  for (const key of [
+    "date", "endDate", "title", "place", "transport", "food", "characterName",
+    "sermon", "body", "expenseNote", "photoCaption", "buntaNote",
+    "troubleKind", "trouble", "unexpectedName", "unexpectedNote",
+  ]) assertString(entry, key, label);
+  assertDateRange(entry, label);
+  assertInteger(entry, "rating", label, { min: 0, max: 5 });
+  for (const key of [
+    "budgetYen", "transportCostYen", "foodCostYen", "souvenirCostYen",
+    "lodgingCostYen", "otherCostYen", "totalCostYen",
+  ]) assertInteger(entry, key, label, { min: 0 });
+  if (!Array.isArray(entry.photoUrls)
+    || entry.photoUrls.length > 5
+    || !entry.photoUrls.every((url) => typeof url === "string")) {
+    fail(`${label}.photoUrls は5件以下の文字列配列である必要があります`);
+  }
+  assertBoolean(entry, "withBunta", label);
+}
+
+export function assertSnapshot(input) {
+  if (!isRecord(input)) fail("オブジェクトではありません");
+  assertExactKeys(input, ["version", "updatedAt", "candidates", "plans", "entries"], "入力スナップショット");
+  if (input.version !== 1) fail("version は 1 である必要があります");
+  if (!isRealDate(input.updatedAt)) {
+    fail("updatedAt は実在する YYYY-MM-DD である必要があります");
   }
   for (const key of ["candidates", "plans", "entries"]) {
-    if (!Array.isArray(input[key]) || !input[key].every(isRecord)) {
-      throw new Error(`入力スナップショットの ${key} はオブジェクト配列である必要があります`);
-    }
+    if (!Array.isArray(input[key])) fail(`${key} は配列である必要があります`);
   }
-  const ids = new Set();
-  for (const entry of input.entries) {
-    if (!Number.isInteger(entry.id)) throw new Error("日記 id は整数である必要があります");
-    if (ids.has(entry.id)) throw new Error(`日記 id が重複しています: ${entry.id}`);
-    ids.add(entry.id);
-    if (typeof entry.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
-      throw new Error(`日記 ${entry.id} の date は YYYY-MM-DD である必要があります`);
-    }
-  }
+
+  input.candidates.forEach(assertCandidate);
+  const candidateIds = assertUniqueIds(input.candidates, "候補");
+
+  const prepIds = new Set();
+  input.plans.forEach((plan, index) => assertPlan(plan, index, candidateIds, prepIds));
+  const planIds = assertUniqueIds(input.plans, "予定");
+
+  input.entries.forEach((entry, index) => assertEntry(entry, index, planIds));
+  assertUniqueIds(input.entries, "日記");
 }
 
 function sortValue(value) {

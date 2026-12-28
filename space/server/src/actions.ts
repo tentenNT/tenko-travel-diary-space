@@ -315,6 +315,21 @@ const DEFAULT_PREP = [
 ];
 
 export const Actions = {
+  getViewer: defineAction({
+    description: "現在の閲覧環境だけを軽量に取得します。候補・予定・日記データは含みません。",
+    request: z.object({}),
+    response: z.object({
+      isPublicCopy: z.boolean(),
+      viewerSource: z.string(),
+    }),
+    async handler(ctx): Promise<{ isPublicCopy: boolean; viewerSource: string }> {
+      return {
+        isPublicCopy: isPublicCopyViewer(ctx.viewer),
+        viewerSource: viewerSource(ctx.viewer),
+      };
+    },
+  }),
+
   getState: defineAction({
     description: "旅の候補・予定・準備・日記をまとめて取得します。説法相手は、国内の旅では東方キャラクター、海外の旅では現地のゲームキャラクターに出会い、説法する決まりです。",
     request: z.object({}),
@@ -322,9 +337,9 @@ export const Actions = {
       candidates: z.array(candidateOut),
       plans: z.array(planOut),
       entries: z.array(entryOut),
-      // 公開リンク版（公開コピー）で開かれているか。クライアントは
-      // これが true のときだけ分割JSONを使い、false のときは正本である
-      // ローカルDBのデータを表示する。
+      // 公開リンク版（公開コピー）で開かれているか。通常の初期判定は
+      // 軽量な getViewer で行い、この全データ取得はローカル／接続相手と
+      // 公開用 index.json 取得失敗時のフォールバックだけで使う。
       isPublicCopy: z.boolean(),
       viewerSource: z.string(),
     }),
