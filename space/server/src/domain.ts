@@ -18,6 +18,14 @@ export type ViewerLike =
   | null
   | undefined;
 
+// 公開リンク版（公開コピー）かどうか。space-sdk の Viewer 型では、
+// 公開コピーの閲覧者だけが CloudflareViewer（source: "cloudflare"）になる。
+// ローカル（LocalViewer）と接続相手（PeerViewer）はローカルDBが正本で
+// 最新のため、公開用JSONではなく内部データを表示する。
+export function isPublicCopyViewer(viewer: ViewerLike): boolean {
+  return viewer != null && viewer.source === "cloudflare";
+}
+
 export function isMuseWriteViewer(viewer: ViewerLike): boolean {
   return (
     viewer != null &&
