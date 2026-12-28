@@ -15,6 +15,7 @@ import {
   type PhotoKeys,
 } from "./domain";
 import { parsePublicData } from "./publicData";
+import { PUBLIC_DATA } from "./publicData.generated";
 
 const candidateOut = z.object({
   id: z.number(), name: z.string(), area: z.string(), address: z.string(),
@@ -127,31 +128,23 @@ function checkOverseasBunta(transport: string, withBunta: boolean) {
   if (transport === "飛行機" && withBunta) throw new Error("海外回は文太は留守番です。withBunta=false にしてください");
 }
 
-// 公開用JSONの配布先。公開リンク版（公開コピー）のサーバーが表示時に
-// 読みに行く。公開側画面からの外部取得は遮断される（2026-12-28 実測）。
-const PUBLIC_DATA_URL =
-  "https://tenko-assets.tentenco64.workers.dev/public-data/diary.json";
-
+// 公開用データはコードへ埋め込む。公開側画面からの外部取得も、公開側
+// サーバーからの外部取得も遮断されるためである（2026-12-28〜29 実測：
+// 画面は Failed to fetch、サーバーは raw配信・自前Workerとも HTTP 403）。
+// コードの更新同期だけが公開側へ届く経路なので、配布用コピーを生成
+// ファイル（publicData.generated.ts）として同梱する。
 type PublicState = {
   candidates: z.infer<typeof candidateOut>[];
   plans: z.infer<typeof planOut>[];
   entries: z.infer<typeof entryOut>[];
 };
 
-async function fetchPublicState(): Promise<
+function embeddedPublicState():
   | { ok: true; data: PublicState; updatedAt: string }
-  | { ok: false; reason: string }
-> {
-  try {
-    const res = await fetch(PUBLIC_DATA_URL, { cache: "no-store" });
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
-    const json: unknown = await res.json();
-    const parsed = parsePublicData<PublicState>(json);
-    if (!parsed) return { ok: false, reason: "公開JSONの形が不正" };
-    return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
-  } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : "取得失敗" };
-  }
+  | { ok: false; reason: string } {
+  const parsed = parsePublicData<PublicState>(PUBLIC_DATA);
+  if (!parsed) return { ok: false, reason: "埋め込み公開データの形が不正" };
+  return { ok: true, data: parsed.data, updatedAt: parsed.updatedAt };
 }
 
 async function loadState(ctx: Ctx) {
@@ -348,7 +341,7 @@ export const Actions = {
       plans: z.array(planOut),
       entries: z.array(entryOut),
       // 公開リンク版（公開コピー）で開かれているか。クライアントは
-      // これが true のときだけ公開用JSONを読みに行く。ローカルでは
+      // これが true のときだけ埋め込み公開データを使う。ローカルでは
       // 正本であるローカルDBのデータを表示する。
       isPublicCopy: z.boolean(),
       viewerSource: z.string(),
@@ -363,10 +356,10 @@ export const Actions = {
         publicUpdatedAt: "",
         publicError: "",
       };
-      // 公開リンク版では公開用JSONを優先し、取れなければ内部データへ戻る。
+      // 公開リンク版では埋め込み公開データを優先し、検証に失敗したら内部データへ戻る。
       // ローカルでは正本であるローカルDBを表示する。
       if (isPublicCopy) {
-        const pub = await fetchPublicState();
+        const pub = embeddedPublicState();
         if (pub.ok) {
           return { ...pub.data, ...base, publicUpdatedAt: pub.updatedAt };
         }
