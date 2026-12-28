@@ -194,8 +194,8 @@ export function App() {
           <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 font-semibold">海外 {data?.entries.filter((e) => e.transport === "飛行機").length ?? 0} 回</span>
         </p>
 
-        {!data && (state.isPending || publicData.isPending) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
-        {!data && state.error && !publicData.isPending && (
+        {!data && (state.isPending || (isPublicCopy && publicData.isPending)) && <p className="py-16 text-center text-[var(--dim)]">手帳を開いているわ…</p>}
+        {!data && state.error && !(isPublicCopy && publicData.isPending) && (
           <div className="py-16 text-center">
             <p className="text-[var(--dim)]">手帳が開けなかったわ。</p>
             <button type="button" className={`${btnPrimary} mt-4`} onClick={() => { void state.refetch(); void publicData.refetch(); }}>もう一度開く</button>
