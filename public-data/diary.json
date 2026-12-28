@@ -245,10 +245,10 @@
       "otherCostYen": 300,
       "photoCaption": "三番瀬プロムナード、芝生ピクニック、文太の草むら突撃、村紗水蜜へ説法。",
       "photoUrls": [
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-28-1.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-28-2.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-28-3.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-28-4.webp"
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-28-1.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-28-2.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-28-3.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-28-4.webp"
       ],
       "place": "ふなばし三番瀬海浜公園",
       "planId": 2,
@@ -280,10 +280,10 @@
       "otherCostYen": 600,
       "photoCaption": "霧の出発、こぼれ海鮮丼、大神宮で霊夢へ説法、灯明台で早苗とすれ違い。生成した絵で、実写じゃないわ。説法の絵は雪景色になっちゃったけど、実際は晴れだったのよ。",
       "photoUrls": [
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-22-1.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-22-2.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-22-3.webp",
-        "https://raw.githubusercontent.com/tentenNT/tenko-travel-diary-space/main/public-data/photos/2026-12-22-4.webp"
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-22-1.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-22-2.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-22-3.webp",
+        "https://tenko-assets.takuminpc.workers.dev/photos/2026-12-22-4.webp"
       ],
       "place": "船橋市地方卸売市場（船橋市場）＋船橋大神宮（意富比神社）",
       "planId": 1,
