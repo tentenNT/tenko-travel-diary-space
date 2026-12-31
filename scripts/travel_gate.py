@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import re
 import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -40,10 +41,59 @@ def parse_date(value):
         return None
 
 
+MONTH_KEY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+STATE_KEYS = {"updatedAt", "lastTripDate", "tripsByMonth", "nextPlan",
+              "diaryRecordedDates", "overseasNotice"}
+
+
+def valid_state(state) -> bool:
+    """状態ファイル全体のスキーマ検証。不正なら安全側で起こす。"""
+    if not isinstance(state, dict) or not STATE_KEYS.issubset(state):
+        return False
+    if not isinstance(state["updatedAt"], str):
+        return False
+    try:
+        datetime.fromisoformat(state["updatedAt"])
+    except ValueError:
+        return False
+    if state["lastTripDate"] is not None and parse_date(state["lastTripDate"]) is None:
+        return False
+    trips = state["tripsByMonth"]
+    if not isinstance(trips, dict):
+        return False
+    for key, value in trips.items():
+        if not isinstance(key, str) or not MONTH_KEY.match(key):
+            return False
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return False
+    plan = state["nextPlan"]
+    if plan is not None:
+        if not isinstance(plan, dict) or "start" not in plan or "end" not in plan:
+            return False
+        start, end = parse_date(plan["start"]), parse_date(plan["end"])
+        if start is None or end is None or end < start:
+            return False
+    recorded = state["diaryRecordedDates"]
+    if not isinstance(recorded, list) or not all(parse_date(d) for d in recorded):
+        return False
+    notice = state["overseasNotice"]
+    if notice is not None:
+        if not isinstance(notice, dict):
+            return False
+        if not {"from", "to", "noticed"}.issubset(notice):
+            return False
+        if not isinstance(notice["noticed"], bool):
+            return False
+        begin, finish = parse_date(notice["from"]), parse_date(notice["to"])
+        if begin is None or finish is None or finish < begin:
+            return False
+    return True
+
+
 RETRY_AFTER = timedelta(hours=3)
 
 
-def recently_woken(woken_entries, today: date, now: time) -> bool:
+def recently_woken(woken_entries, today: date, now: time, mode: str) -> bool:
     """起動要求の記録が直近にあるか。
 
     起動済み記録は「起動要求を発行した」ことを示す。担当が実際に
@@ -53,13 +103,17 @@ def recently_woken(woken_entries, today: date, now: time) -> bool:
     """
     now_dt = datetime.combine(today, now)
     for entry in woken_entries:
+        parts = entry.split(":", 1)
+        if len(parts) != 2 or parts[0] != mode:
+            continue
         try:
-            issued = datetime.fromisoformat(entry)
+            issued = datetime.fromisoformat(parts[1])
         except ValueError:
             continue
         if issued.tzinfo is not None:
             issued = issued.astimezone(JST).replace(tzinfo=None)
-        if issued.date() == today and now_dt - issued < RETRY_AFTER:
+        elapsed = now_dt - issued
+        if issued.date() == today and timedelta(0) <= elapsed < RETRY_AFTER:
             return True
     return False
 
@@ -68,11 +122,11 @@ def diary_decision(state, today: date, now: time, woken_dates: set[str]):
     """旅の日の夕方だけ日記担当を起こす。"""
     if now < DIARY_TIME:
         return "silent", "before-diary-time"
-    if recently_woken(woken_dates, today, now):
+    if recently_woken(woken_dates, today, now, "diary"):
         return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
-    if "diaryRecordedDates" not in state or "nextPlan" not in state:
+    if not valid_state(state):
         return "wake", "state-malformed"
     recorded = state["diaryRecordedDates"]
     if not isinstance(recorded, list) or not all(parse_date(d) for d in recorded):
@@ -104,10 +158,12 @@ def prep_decision(state, today: date, now: time, woken_dates: set[str]):
     """
     if now < PREP_TIME:
         return "silent", "before-prep-time"
-    if recently_woken(woken_dates, today, now):
+    if recently_woken(woken_dates, today, now, "prep"):
         return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
+    if not valid_state(state):
+        return "wake", "state-malformed"
     tomorrow = today + timedelta(days=1)
 
     if "nextPlan" not in state:
@@ -194,7 +250,7 @@ def main(argv=None) -> int:
         else:
             decision, reason = prep_decision(state, now_dt.date(), now_dt.time(), woken_entries)
         if decision == "wake" and not args.dry_run:
-            fh.write(now_dt.isoformat() + "\n")
+            fh.write(f"{args.mode}:{now_dt.isoformat()}\n")
             fh.flush()
 
     print(json.dumps({"decision": decision, "reason": reason}, ensure_ascii=False))

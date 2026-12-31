@@ -12,6 +12,7 @@ EVENING = time(17, 30)
 
 def state(**over):
     base = {
+        "updatedAt": "2027-01-05T12:00:00+09:00",
         "lastTripDate": "2026-12-28",
         "tripsByMonth": {"2026-12": 2},
         "nextPlan": {"start": "2027-01-05", "end": "2027-01-05"},
@@ -45,7 +46,7 @@ class DiaryDecisionTest(unittest.TestCase):
         self.assertEqual(diary_decision(s, TODAY, EVENING, set())[0], "silent")
 
     def test_already_woken_silent(self):
-        self.assertEqual(diary_decision(state(), TODAY, EVENING, {"2027-01-05T17:00:00+09:00"})[0], "silent")
+        self.assertEqual(diary_decision(state(), TODAY, EVENING, {"diary:2027-01-05T17:00:00+09:00"})[0], "silent")
 
     def test_unreadable_state_wakes(self):
         self.assertEqual(diary_decision(None, TODAY, EVENING, set())[0], "wake")
@@ -75,7 +76,7 @@ class DiaryDecisionTest(unittest.TestCase):
 
     def test_retry_after_3_hours_wakes(self):
         # 17時に起動要求を出したが日記が記録されていない場合、20時半には再試行する
-        woken = {"2027-01-05T17:00:00+09:00"}
+        woken = {"diary:2027-01-05T17:00:00+09:00"}
         self.assertEqual(diary_decision(state(), TODAY, time(20, 30), woken)[0], "wake")
 
     def test_malformed_plan_wakes(self):
@@ -133,7 +134,7 @@ class PrepDecisionTest(unittest.TestCase):
         self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "silent")
 
     def test_already_woken_silent(self):
-        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, {"2027-01-05T20:10:00+09:00"})[0], "silent")
+        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, {"prep:2027-01-05T20:10:00+09:00"})[0], "silent")
 
     def test_unreadable_state_wakes(self):
         self.assertEqual(prep_decision(None, TODAY, self.NIGHT, set())[0], "wake")
@@ -163,7 +164,7 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             first, woken_path = self.run_cli(tmp, state())
             self.assertEqual(first["decision"], "wake")
-            self.assertIn("2027-01-05T17:30:00+09:00", woken_path.read_text())
+            self.assertIn("diary:2027-01-05T17:30:00+09:00", woken_path.read_text())
             second, _ = self.run_cli(tmp, state())
             self.assertEqual(second["decision"], "silent")
 
@@ -178,3 +179,54 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result, _ = self.run_cli(tmp, state(), now="not-a-datetime")
             self.assertEqual(result["decision"], "wake")
+
+
+class SchemaAndWokenTest(unittest.TestCase):
+    NIGHT = time(20, 30)
+
+    def test_other_mode_woken_does_not_suppress(self):
+        woken = {"diary:2027-01-05T17:00:00+09:00"}
+        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, woken)[0], "wake")
+        woken = {"prep:2027-01-05T16:00:00+09:00"}
+        self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "wake")
+
+    def test_future_woken_record_does_not_suppress(self):
+        woken = {"diary:2027-01-05T23:00:00+09:00"}
+        self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "wake")
+
+    def test_missing_trips_by_month_wakes(self):
+        s = state(nextPlan=None); del s["tripsByMonth"]
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_negative_trip_count_wakes(self):
+        s = state(nextPlan=None, tripsByMonth={"2027-01": -1})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_bool_trip_count_wakes(self):
+        s = state(nextPlan=None, tripsByMonth={"2027-01": True})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_bad_month_key_wakes(self):
+        s = state(nextPlan=None, tripsByMonth={"2027-13": 1})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_notice_noticed_not_bool_wakes(self):
+        s = state(nextPlan=None, overseasNotice={
+            "from": "2027-01-05", "to": "2027-01-12", "noticed": "yes"})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_notice_bad_dates_even_when_noticed_wakes(self):
+        s = state(nextPlan=None, overseasNotice={
+            "from": "bad", "to": "2027-01-12", "noticed": True})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_cli_shared_woken_file_modes_do_not_interfere(self):
+        import tempfile
+        cli = CliTest()
+        with tempfile.TemporaryDirectory() as tmp:
+            first, _ = cli.run_cli(tmp, state(), now="2027-01-05T17:30:00+09:00", mode="diary")
+            self.assertEqual(first["decision"], "wake")
+            # 同じwoken-fileでも前日判断は日記の起動記録で止まらない
+            s = state(nextPlan={"start": "2027-01-06", "end": "2027-01-06"})
+            second, _ = cli.run_cli(tmp, s, now="2027-01-05T20:30:00+09:00", mode="prep")
+            self.assertEqual(second["decision"], "wake")
