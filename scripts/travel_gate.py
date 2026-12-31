@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import sys
 from datetime import date, datetime, time, timedelta
@@ -39,24 +40,52 @@ def parse_date(value):
         return None
 
 
+RETRY_AFTER = timedelta(hours=3)
+
+
+def recently_woken(woken_entries, today: date, now: time) -> bool:
+    """起動要求の記録が直近にあるか。
+
+    起動済み記録は「起動要求を発行した」ことを示す。担当が実際に
+    日記を記録すれば状態ファイルの記録済み日付で止まる。起動や担当の
+    実行が失敗した場合は、RETRY_AFTER 経過後に再び起こして再試行する。
+    旧形式（日付のみ）の記録は、その日の0時に発行したものとして扱う。
+    """
+    now_dt = datetime.combine(today, now)
+    for entry in woken_entries:
+        try:
+            issued = datetime.fromisoformat(entry)
+        except ValueError:
+            continue
+        if issued.tzinfo is not None:
+            issued = issued.astimezone(JST).replace(tzinfo=None)
+        if issued.date() == today and now_dt - issued < RETRY_AFTER:
+            return True
+    return False
+
+
 def diary_decision(state, today: date, now: time, woken_dates: set[str]):
     """旅の日の夕方だけ日記担当を起こす。"""
     if now < DIARY_TIME:
         return "silent", "before-diary-time"
-    if today.isoformat() in woken_dates:
+    if recently_woken(woken_dates, today, now):
         return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
-    recorded = state.get("diaryRecordedDates")
-    if isinstance(recorded, list) and today.isoformat() in recorded:
+    if "diaryRecordedDates" not in state or "nextPlan" not in state:
+        return "wake", "state-malformed"
+    recorded = state["diaryRecordedDates"]
+    if not isinstance(recorded, list) or not all(parse_date(d) for d in recorded):
+        return "wake", "state-malformed"
+    if today.isoformat() in recorded:
         return "silent", "diary-already-recorded"
-    plan = state.get("nextPlan")
+    plan = state["nextPlan"]
     if plan is None:
         return "silent", "no-plan"
-    if not isinstance(plan, dict):
+    if not isinstance(plan, dict) or "start" not in plan or "end" not in plan:
         return "wake", "state-malformed"
-    start = parse_date(plan.get("start"))
-    end = parse_date(plan.get("end")) or start
+    start = parse_date(plan["start"])
+    end = parse_date(plan["end"])
     if start is None or end is None or end < start:
         return "wake", "state-malformed"
     if start <= today <= end:
@@ -75,16 +104,21 @@ def prep_decision(state, today: date, now: time, woken_dates: set[str]):
     """
     if now < PREP_TIME:
         return "silent", "before-prep-time"
-    if today.isoformat() in woken_dates:
+    if recently_woken(woken_dates, today, now):
         return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
     tomorrow = today + timedelta(days=1)
 
-    plan = state.get("nextPlan")
+    if "nextPlan" not in state:
+        return "wake", "state-malformed"
+    plan = state["nextPlan"]
     if isinstance(plan, dict):
-        start = parse_date(plan.get("start"))
-        if start is None:
+        if "start" not in plan or "end" not in plan:
+            return "wake", "state-malformed"
+        start = parse_date(plan["start"])
+        end = parse_date(plan["end"])
+        if start is None or end is None or end < start:
             return "wake", "state-malformed"
         if start == tomorrow:
             return "wake", "plan-tomorrow"
@@ -95,8 +129,10 @@ def prep_decision(state, today: date, now: time, woken_dates: set[str]):
 
     notice = state.get("overseasNotice")
     if isinstance(notice, dict) and not notice.get("noticed"):
-        begin = parse_date(notice.get("from"))
-        finish = parse_date(notice.get("to")) or begin
+        if "from" not in notice or "to" not in notice:
+            return "wake", "state-malformed"
+        begin = parse_date(notice["from"])
+        finish = parse_date(notice["to"])
         if begin is None or finish is None or finish < begin:
             return "wake", "state-malformed"
         if begin <= today <= finish:
@@ -132,7 +168,11 @@ def main(argv=None) -> int:
     parser.add_argument("--now", help="判定時刻（ISO形式、省略時は現在時刻）")
     args = parser.parse_args(argv)
 
-    now_dt = datetime.fromisoformat(args.now) if args.now else datetime.now(JST)
+    try:
+        now_dt = datetime.fromisoformat(args.now) if args.now else datetime.now(JST)
+    except ValueError:
+        print(json.dumps({"decision": "wake", "reason": "invalid-now"}, ensure_ascii=False))
+        return 0
     if now_dt.tzinfo is None:
         now_dt = now_dt.replace(tzinfo=JST)
     now_dt = now_dt.astimezone(JST)
@@ -143,20 +183,19 @@ def main(argv=None) -> int:
         state = None
 
     woken_path = Path(args.woken_file)
-    try:
-        woken_dates = set(woken_path.read_text(encoding="utf-8").split())
-    except OSError:
-        woken_dates = set()
-
-    if args.mode == "diary":
-        decision, reason = diary_decision(state, now_dt.date(), now_dt.time(), woken_dates)
-    else:
-        decision, reason = prep_decision(state, now_dt.date(), now_dt.time(), woken_dates)
-
-    if decision == "wake" and not args.dry_run:
-        woken_path.parent.mkdir(parents=True, exist_ok=True)
-        with woken_path.open("a", encoding="utf-8") as fh:
-            fh.write(now_dt.date().isoformat() + "\n")
+    woken_path.parent.mkdir(parents=True, exist_ok=True)
+    # 読み取り・判定・記録を排他制御で一体化し、同時実行による二重起動を防ぐ。
+    with woken_path.open("a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.seek(0)
+        woken_entries = set(fh.read().split())
+        if args.mode == "diary":
+            decision, reason = diary_decision(state, now_dt.date(), now_dt.time(), woken_entries)
+        else:
+            decision, reason = prep_decision(state, now_dt.date(), now_dt.time(), woken_entries)
+        if decision == "wake" and not args.dry_run:
+            fh.write(now_dt.isoformat() + "\n")
+            fh.flush()
 
     print(json.dumps({"decision": decision, "reason": reason}, ensure_ascii=False))
     return 0
