@@ -260,3 +260,25 @@ class SchemaMoreTest(unittest.TestCase):
         # モードの無い旧形式は意図的に無視され、抑止しない
         woken = {"2027-01-05"}
         self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "wake")
+
+
+class BrokenStateNotHiddenTest(unittest.TestCase):
+    NIGHT = time(20, 30)
+
+    def test_diary_broken_state_wakes_despite_recent_woken(self):
+        woken = {"diary:2027-01-05T17:00:00+09:00"}
+        self.assertEqual(diary_decision(None, TODAY, EVENING, woken)[0], "wake")
+        bad = state(tripsByMonth={"2027-01": -1})
+        self.assertEqual(diary_decision(bad, TODAY, EVENING, woken)[0], "wake")
+
+    def test_prep_broken_state_wakes_despite_recent_woken(self):
+        woken = {"prep:2027-01-05T20:10:00+09:00"}
+        self.assertEqual(prep_decision(None, TODAY, self.NIGHT, woken)[0], "wake")
+        bad = state(updatedAt="bad")
+        self.assertEqual(prep_decision(bad, TODAY, self.NIGHT, woken)[0], "wake")
+
+    def test_valid_state_recent_woken_still_silent(self):
+        woken = {"diary:2027-01-05T17:00:00+09:00"}
+        self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "silent")
+        woken = {"prep:2027-01-05T20:10:00+09:00"}
+        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, woken)[0], "silent")

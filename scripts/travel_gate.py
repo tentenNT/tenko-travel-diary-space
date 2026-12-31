@@ -125,12 +125,12 @@ def diary_decision(state, today: date, now: time, woken_dates: set[str]):
     """旅の日の夕方だけ日記担当を起こす。"""
     if now < DIARY_TIME:
         return "silent", "before-diary-time"
-    if recently_woken(woken_dates, today, now, "diary"):
-        return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
     if not valid_state(state):
         return "wake", "state-malformed"
+    if recently_woken(woken_dates, today, now, "diary"):
+        return "silent", "already-woken-today"
     recorded = state["diaryRecordedDates"]
     if not isinstance(recorded, list) or not all(parse_date(d) for d in recorded):
         return "wake", "state-malformed"
@@ -161,12 +161,12 @@ def prep_decision(state, today: date, now: time, woken_dates: set[str]):
     """
     if now < PREP_TIME:
         return "silent", "before-prep-time"
-    if recently_woken(woken_dates, today, now, "prep"):
-        return "silent", "already-woken-today"
     if not isinstance(state, dict):
         return "wake", "state-unreadable"
     if not valid_state(state):
         return "wake", "state-malformed"
+    if recently_woken(woken_dates, today, now, "prep"):
+        return "silent", "already-woken-today"
     tomorrow = today + timedelta(days=1)
 
     if "nextPlan" not in state:
