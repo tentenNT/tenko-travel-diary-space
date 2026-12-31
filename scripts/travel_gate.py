@@ -99,7 +99,10 @@ def recently_woken(woken_entries, today: date, now: time, mode: str) -> bool:
     起動済み記録は「起動要求を発行した」ことを示す。担当が実際に
     日記を記録すれば状態ファイルの記録済み日付で止まる。起動や担当の
     実行が失敗した場合は、RETRY_AFTER 経過後に再び起こして再試行する。
-    旧形式（日付のみ）の記録は、その日の0時に発行したものとして扱う。
+    記録は `mode:ISO時刻` の形だけを有効とする。モードの無い旧形式
+    （日付のみ）の記録は意図的に無視する。門番の運用開始前であり
+    移行すべき既存記録は無いため、無視しても抑止漏れは起きない。
+    無視された記録がある日は、改めて起動要求が発行される。
     """
     now_dt = datetime.combine(today, now)
     for entry in woken_entries:

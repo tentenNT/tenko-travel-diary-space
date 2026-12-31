@@ -230,3 +230,33 @@ class SchemaAndWokenTest(unittest.TestCase):
             s = state(nextPlan={"start": "2027-01-06", "end": "2027-01-06"})
             second, _ = cli.run_cli(tmp, s, now="2027-01-05T20:30:00+09:00", mode="prep")
             self.assertEqual(second["decision"], "wake")
+
+
+class SchemaMoreTest(unittest.TestCase):
+    NIGHT = time(20, 30)
+
+    def assert_wakes(self, s):
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+        self.assertEqual(diary_decision(s, TODAY, EVENING, set())[0], "wake")
+
+    def test_bad_updated_at_wakes(self):
+        self.assert_wakes(state(updatedAt="not-a-datetime"))
+        self.assert_wakes(state(updatedAt=12345))
+
+    def test_bad_last_trip_date_wakes(self):
+        self.assert_wakes(state(lastTripDate="2026/12/28"))
+        self.assert_wakes(state(lastTripDate=20261228))
+
+    def test_bad_recorded_dates_wakes(self):
+        self.assert_wakes(state(diaryRecordedDates="2026-12-28"))
+        self.assert_wakes(state(diaryRecordedDates=["2026-13-01"]))
+
+    def test_bad_next_plan_wakes(self):
+        self.assert_wakes(state(nextPlan="2027-01-06"))
+        self.assert_wakes(state(nextPlan={"start": "bad", "end": "2027-01-06"}))
+        self.assert_wakes(state(nextPlan={"start": "2027-01-07", "end": "2027-01-06"}))
+
+    def test_old_format_woken_record_ignored(self):
+        # モードの無い旧形式は意図的に無視され、抑止しない
+        woken = {"2027-01-05"}
+        self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "wake")
