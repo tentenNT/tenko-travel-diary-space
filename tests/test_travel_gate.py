@@ -282,3 +282,20 @@ class BrokenStateNotHiddenTest(unittest.TestCase):
         self.assertEqual(diary_decision(state(), TODAY, EVENING, woken)[0], "silent")
         woken = {"prep:2027-01-05T20:10:00+09:00"}
         self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, woken)[0], "silent")
+
+
+class InvalidUtf8StateTest(unittest.TestCase):
+    def test_cli_invalid_utf8_state_wakes(self):
+        import json as _json
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            state_path.write_bytes(b'{"nextPlan": "\xff\xfe"}')
+            woken_path = Path(tmp) / "woken.txt"
+            script = Path(__file__).resolve().parent.parent / "scripts" / "travel_gate.py"
+            out = subprocess.run(
+                [sys.executable, str(script), "--mode", "diary", "--state", str(state_path),
+                 "--woken-file", str(woken_path), "--now", "2027-01-05T17:30:00+09:00"],
+                capture_output=True, text=True, check=True)
+            self.assertEqual(_json.loads(out.stdout)["decision"], "wake")

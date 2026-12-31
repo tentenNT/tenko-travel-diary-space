@@ -238,7 +238,7 @@ def main(argv=None) -> int:
 
     try:
         state = json.loads(Path(args.state).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         state = None
 
     woken_path = Path(args.woken_file)
