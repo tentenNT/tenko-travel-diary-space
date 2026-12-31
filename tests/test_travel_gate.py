@@ -4,7 +4,7 @@ from datetime import date, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from travel_gate import diary_decision
+from travel_gate import diary_decision, prep_decision
 
 TODAY = date(2027, 1, 5)
 EVENING = time(17, 30)
@@ -63,3 +63,60 @@ class DiaryDecisionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrepDecisionTest(unittest.TestCase):
+    # TODAY = 2027-01-05、明日は 2027-01-06
+    NIGHT = time(20, 30)
+
+    def test_before_time_silent(self):
+        self.assertEqual(prep_decision(state(), TODAY, time(20, 9), set())[0], "silent")
+
+    def test_exactly_prep_time_plan_tomorrow_wakes(self):
+        s = state(nextPlan={"start": "2027-01-06", "end": "2027-01-06"})
+        self.assertEqual(prep_decision(s, TODAY, time(20, 10), set())[0], "wake")
+
+    def test_plan_within_3_days_silent(self):
+        s = state(nextPlan={"start": "2027-01-08", "end": "2027-01-08"})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "silent")
+
+    def test_interval_ok_wakes(self):
+        # 前回 2026-12-28、明日 2027-01-06 は9日後
+        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_interval_too_short_silent(self):
+        s = state(nextPlan=None, lastTripDate="2027-01-04")
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "silent")
+
+    def test_interval_exactly_4_days_wakes(self):
+        s = state(nextPlan=None, lastTripDate="2027-01-02")
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_monthly_limit_silent(self):
+        s = state(nextPlan=None, tripsByMonth={"2027-01": 4})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "silent")
+
+    def test_monthly_limit_plan_tomorrow_still_wakes(self):
+        s = state(nextPlan={"start": "2027-01-06", "end": "2027-01-06"},
+                  tripsByMonth={"2027-01": 4})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_overseas_notice_window_wakes(self):
+        s = state(nextPlan=None, lastTripDate="2027-01-04",
+                  overseasNotice={"from": "2027-01-05", "to": "2027-01-12", "noticed": False})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_overseas_notice_done_no_wake(self):
+        s = state(nextPlan=None, lastTripDate="2027-01-04",
+                  overseasNotice={"from": "2027-01-05", "to": "2027-01-12", "noticed": True})
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "silent")
+
+    def test_already_woken_silent(self):
+        self.assertEqual(prep_decision(state(nextPlan=None), TODAY, self.NIGHT, {"2027-01-05"})[0], "silent")
+
+    def test_unreadable_state_wakes(self):
+        self.assertEqual(prep_decision(None, TODAY, self.NIGHT, set())[0], "wake")
+
+    def test_no_last_trip_wakes(self):
+        s = state(nextPlan=None, lastTripDate=None)
+        self.assertEqual(prep_decision(s, TODAY, self.NIGHT, set())[0], "wake")
