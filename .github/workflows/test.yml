@@ -1,0 +1,32 @@
+name: テスト
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+      - name: 門番と第二意見のテスト
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s second-opinion -v
+      # スペースの依存には実行環境内のローカルファイル参照が含まれ、
+      # CIでは通常のインストールができない。テストが実際に要るのは
+      # zodだけのため、公式配布物からその1件だけを置く。
+      - name: スペースのテスト
+        run: |
+          mkdir -p space/node_modules/zod
+          curl -sL https://registry.npmjs.org/zod/-/zod-4.4.3.tgz \
+            | tar xz -C space/node_modules/zod --strip-components=1
+          cd space && bun test

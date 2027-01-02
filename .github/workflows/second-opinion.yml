@@ -1,0 +1,52 @@
+name: 第二意見
+
+# PRのReady化、second-opinionラベル付け、手動実行のときだけ起動する。
+# pushのたびには走らせない。
+on:
+  pull_request:
+    types: [ready_for_review, labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 対象のPR番号
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# 同じPRへの同時実行を直列化し、重複投稿の競合を防ぐ。
+concurrency:
+  group: second-opinion-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  second-opinion:
+    # 通常のPRイベントではフォークPRを除外する。
+    # 手動実行では、指定されたPRを対象にする（フォークPRも対象になり得る）。
+    # 軽微な修正のときだけ、no-second-opinion ラベルを付けておく。ラベル付きは除外される。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       !contains(github.event.pull_request.labels.*.name, 'no-second-opinion') &&
+       (github.event.action == 'ready_for_review' ||
+        github.event.label.name == 'second-opinion'))
+    runs-on: ubuntu-latest
+    steps:
+      # スクリプトはデフォルトブランチ側の版を使う（PRのコードは実行しない）。
+      # このため導入PR自身では実行されず、マージ後のPRから有効になる。
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 第二意見を投稿
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          # 手動実行では空になる。スクリプトがPR情報から取得する。
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 second-opinion/second_opinion.py
