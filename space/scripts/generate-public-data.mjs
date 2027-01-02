@@ -286,8 +286,16 @@ ${entries.join("\n")}
 `;
 }
 
-export function generatePublicData(input) {
-  assertSnapshot(input);
+export function generatePublicData(rawInput) {
+  assertSnapshot(rawInput);
+  // 入力配列の並びに依らず同じ出力になるよう、IDの昇順へ正規化する。
+  const byId = (a, b) => a.id - b.id;
+  const input = {
+    ...rawInput,
+    candidates: [...rawInput.candidates].sort(byId),
+    plans: [...rawInput.plans].sort(byId),
+    entries: [...rawInput.entries].sort(byId),
+  };
   const snapshotId = sha256Hex(canonicalJson(input));
   const metadata = {
     generatedAt: input.updatedAt,
@@ -330,7 +338,10 @@ export function generatePublicData(input) {
 
   const index = {
     ...metadata,
-    entries: input.entries.map(entrySummary),
+    // 日記一覧は新しい日記が先（日付の降順、同日はIDの降順）。
+    entries: [...input.entries]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+      .map(entrySummary),
     // index.json 自身のハッシュは自己参照になるため含めない。
     // index.json は registry.generated.ts のハッシュ付き資産URLで取得し、
     // 候補・予定・日記詳細はここに記録したバイト数とSHA-256で検証する。

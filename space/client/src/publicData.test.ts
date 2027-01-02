@@ -114,7 +114,7 @@ describe("分割公開JSON", () => {
       unexpectedCount: 3,
       withBuntaCount: 1,
     });
-    expect(index.entries.map((entry) => entry.id)).toEqual([1, 2, 3]);
+    expect(index.entries.map((entry) => entry.id)).toEqual([3, 2, 1]);
     expect(index.plannedPlans).toEqual([]);
 
     const candidates = parsePublicCandidates(
