@@ -1,6 +1,22 @@
 {
   "entries": [
     {
+      "characterName": "博麗霊夢",
+      "date": "2026-12-22",
+      "endDate": "",
+      "file": "entries/2026-12-22-entry-1.json",
+      "food": "田久保食堂のこぼれ海鮮丼 2,750円",
+      "hasTrouble": true,
+      "hasUnexpected": true,
+      "id": 1,
+      "photoUrl": "https://tenko-assets.tentenco64.workers.dev/photos/2026-12-22-1.webp",
+      "place": "船橋市地方卸売市場（船橋市場）＋船橋大神宮（意富比神社）",
+      "rating": 5,
+      "title": "第1回：霧の冬至、船橋市場と大神宮",
+      "transport": "飛行＋徒歩",
+      "withBunta": false
+    },
+    {
       "characterName": "村紗水蜜",
       "date": "2026-12-28",
       "endDate": "",
@@ -17,60 +33,65 @@
       "withBunta": true
     },
     {
-      "characterName": "博麗霊夢",
-      "date": "2026-12-22",
+      "characterName": "聖白蓮",
+      "date": "2027-01-02",
       "endDate": "",
-      "file": "entries/2026-12-22-entry-1.json",
-      "food": "田久保食堂のこぼれ海鮮丼 2,750円",
+      "file": "entries/2027-01-02-entry-3.json",
+      "food": "とむら菓子舗の大福と上生菓子 980円",
       "hasTrouble": true,
       "hasUnexpected": true,
-      "id": 1,
-      "photoUrl": "https://tenko-assets.tentenco64.workers.dev/photos/2026-12-22-1.webp",
-      "place": "船橋市地方卸売市場（船橋市場）＋船橋大神宮（意富比神社）",
-      "rating": 5,
-      "title": "第1回：霧の冬至、船橋市場と大神宮",
-      "transport": "飛行＋徒歩",
+      "id": 3,
+      "photoUrl": "https://tenko-assets.tentenco64.workers.dev/photos/2027-01-02-1.webp",
+      "place": "中山法華経寺（市川市中山2-10-1）",
+      "rating": 4,
+      "title": "第3回：中山法華経寺へ初詣、聖白蓮に説法",
+      "transport": "徒歩＋飛行",
       "withBunta": false
     }
   ],
   "files": {
     "candidates.json": {
-      "bytes": 10916,
+      "bytes": 10914,
       "count": 11,
-      "sha256": "6efdceca11609901a94d76fd220aba31a03477fc6f67e1ad4a740e4deaf33003"
+      "sha256": "3426ed54759a3d2f003121584488b5a0a4b3e7d01052e78f6898c09211f2a881"
     },
     "entries/2026-12-22-entry-1.json": {
       "bytes": 6995,
       "count": 1,
-      "sha256": "81715d897bd815e57ebfbfc2bfd2c3098cd582e107449001567c1adfa2a79ff1"
+      "sha256": "ad1057c5ce74d51486b6b0b2211278197b3d599624d5498b61caa0ae31219689"
     },
     "entries/2026-12-28-entry-2.json": {
       "bytes": 7168,
       "count": 1,
-      "sha256": "7623fbaf0c3321bbfd1f02564d423584b2dddcf4031ca8b85d9384c6e3330a0d"
+      "sha256": "de39cf2766884016dd946909aa0239518cf58e93a7342cf13f7f9f04fbb61dc9"
+    },
+    "entries/2027-01-02-entry-3.json": {
+      "bytes": 6826,
+      "count": 1,
+      "sha256": "1ace63fae96fdf90b429bc76709b556c0d6ee9e824ec4db354680c512ce96021"
     },
     "plans.json": {
-      "bytes": 7623,
-      "count": 2,
-      "sha256": "941dba55c57c5c7784f65fa2b3b93465bb4bbd5d0b02fe643d5798c006447d71"
+      "bytes": 10472,
+      "count": 3,
+      "sha256": "4c9084f66c5c4ac2a2bb43fbd2798e45977cf3cca182571a37ef40de7128d403"
     }
   },
-  "generatedAt": "2026-12-28",
+  "generatedAt": "2027-01-02",
   "plannedPlans": [],
   "schemaVersion": 1,
-  "snapshotId": "6e7d515d5491d35e57adac8fe271bd8fb77a5ce163826de9f73fcda8a9892b5c",
+  "snapshotId": "35bc352e9526d7f590c08496a338480209a7f2481421b86e7eb2c867c8768283",
   "summary": {
     "candidateCount": 11,
-    "entryCount": 2,
+    "entryCount": 3,
     "overseasCount": 0,
-    "planCount": 2,
+    "planCount": 3,
     "plannedPlanCount": 0,
-    "remainingBudgetYen": 3636,
-    "sermonCount": 2,
-    "totalCostYen": 4864,
-    "troubleCount": 2,
-    "unexpectedCount": 2,
+    "remainingBudgetYen": 6256,
+    "sermonCount": 3,
+    "totalCostYen": 7244,
+    "troubleCount": 3,
+    "unexpectedCount": 3,
     "withBuntaCount": 1
   },
-  "updatedAt": "2026-12-28"
+  "updatedAt": "2027-01-02"
 }
