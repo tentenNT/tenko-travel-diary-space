@@ -103,18 +103,18 @@ describe("分割公開JSON", () => {
     const index = parsePublicIndex(await readJson("index.json"));
     expect(index.summary).toEqual({
       candidateCount: 11,
-      entryCount: 2,
+      entryCount: 3,
       overseasCount: 0,
-      planCount: 2,
+      planCount: 3,
       plannedPlanCount: 0,
-      remainingBudgetYen: 3636,
-      sermonCount: 2,
-      totalCostYen: 4864,
-      troubleCount: 2,
-      unexpectedCount: 2,
+      remainingBudgetYen: 6256,
+      sermonCount: 3,
+      totalCostYen: 7244,
+      troubleCount: 3,
+      unexpectedCount: 3,
       withBuntaCount: 1,
     });
-    expect(index.entries.map((entry) => entry.id)).toEqual([2, 1]);
+    expect(index.entries.map((entry) => entry.id)).toEqual([3, 2, 1]);
     expect(index.plannedPlans).toEqual([]);
 
     const candidates = parsePublicCandidates(
@@ -149,6 +149,7 @@ describe("分割公開JSON", () => {
       "candidates.json",
       "entries/2026-12-22-entry-1.json",
       "entries/2026-12-28-entry-2.json",
+      "entries/2027-01-02-entry-3.json",
       "index.json",
       "plans.json",
     ]);
